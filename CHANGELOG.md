@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.9.0] - 2026-08-14
+
+### Added
+- `parameters` support in `gtm_create_tag` and `gtm_update_tag` — set tag configuration (e.g. HTML content) directly
+- `firing_trigger_ids`, `blocking_trigger_ids`, `consent_types` in `gtm_create_tag` — configure triggers and consent at creation
+- `parameters` and `filters` in `gtm_create_trigger` and `gtm_update_trigger` — configure trigger conditions and settings directly
+
+---
+
 ## [0.1.0] - 2026-07-16
 
 ### Added
