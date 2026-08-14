@@ -92,15 +92,61 @@ export function registerTagTools(store: ContainerStore) {
         enabled: z
           .boolean()
           .optional()
-          .describe("Whether the tag is enabled (default: true)")
+          .describe("Whether the tag is enabled (default: true)"),
+        parameters: z
+          .array(
+            z.object({
+              key: z.string(),
+              value: z.union([z.string(), z.number(), z.boolean()]),
+              type: z.string().optional()
+            })
+          )
+          .optional()
+          .describe(
+            "Tag configuration parameters (e.g. html content for Custom HTML tags)"
+          ),
+        firing_trigger_ids: z
+          .array(z.string())
+          .optional()
+          .describe("Firing trigger IDs for the tag"),
+        blocking_trigger_ids: z
+          .array(z.string())
+          .optional()
+          .describe("Blocking trigger IDs for the tag"),
+        consent_types: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Required consent types (e.g. ad_storage, analytics_storage). Empty array means no consent required."
+          )
       }),
       handler: async (params: Record<string, unknown>) => {
+        const consentSettings =
+          params.consent_types !== undefined
+            ? (params.consent_types as string[]).length === 0
+              ? { consentStatus: "NOT_NEEDED" }
+              : {
+                  consentStatus: "NEEDED",
+                  consentType: {
+                    type: "LIST",
+                    list: (params.consent_types as string[]).map((value) => ({
+                      type: "TEMPLATE",
+                      value
+                    }))
+                  }
+                }
+            : undefined;
+
         const tag = store.createTag({
           name: params.name,
           type: params.type,
           parentFolderId: params.folder_id,
           notes: params.notes,
-          enabled: params.enabled !== false
+          enabled: params.enabled !== false,
+          parameter: params.parameters,
+          firingTriggerId: params.firing_trigger_ids,
+          blockingTriggerId: params.blocking_trigger_ids,
+          consentSettings
         });
         return textResult({
           status: "created",
@@ -131,7 +177,17 @@ export function registerTagTools(store: ContainerStore) {
           .optional()
           .describe(
             "Replace required additional consent types; an empty array marks no additional consent required"
+          ),
+        parameters: z
+          .array(
+            z.object({
+              key: z.string(),
+              value: z.union([z.string(), z.number(), z.boolean()]),
+              type: z.string().optional()
+            })
           )
+          .optional()
+          .describe("Replace the tag's configuration parameters")
       }),
       handler: async ({
         tag_id,
@@ -169,6 +225,9 @@ export function registerTagTools(store: ContainerStore) {
                     }))
                   }
                 };
+        }
+        if (updates.parameters !== undefined && updates.parameters !== null) {
+          updatesObj.parameter = updates.parameters as unknown[];
         }
         const tag = store.updateTag(tag_id, updatesObj as Partial<Tag>);
         return textResult({ status: "updated", tag });

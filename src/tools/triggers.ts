@@ -74,14 +74,37 @@ export function registerTriggerTools(store: ContainerStore) {
             "Trigger type code (e.g. pageview, click, custom, scroll, timer)"
           ),
         folder_id: z.string().optional().describe("Parent folder ID"),
-        notes: z.string().optional().describe("Notes for the trigger")
+        notes: z.string().optional().describe("Notes for the trigger"),
+        parameters: z
+          .array(
+            z.object({
+              key: z.string(),
+              value: z.union([z.string(), z.number(), z.boolean()]),
+              type: z.string().optional()
+            })
+          )
+          .optional()
+          .describe("Trigger configuration parameters"),
+        filters: z
+          .array(
+            z.object({
+              type: z.string(),
+              key: z.string().optional(),
+              value: z.string().optional(),
+              condition: z.string().optional()
+            })
+          )
+          .optional()
+          .describe("Trigger filters/conditions")
       }),
       handler: async (params: Record<string, unknown>) => {
         const trigger = store.createTrigger({
           name: params.name,
           type: params.type,
           parentFolderId: params.folder_id,
-          notes: params.notes
+          notes: params.notes,
+          parameter: params.parameters,
+          filter: params.filters
         });
         return textResult({
           status: "created",
@@ -97,7 +120,28 @@ export function registerTriggerTools(store: ContainerStore) {
         trigger_id: z.string().describe("Trigger ID to update"),
         name: z.string().optional().describe("New trigger name"),
         folder_id: z.string().optional().describe("New parent folder ID"),
-        notes: z.string().optional().describe("New notes")
+        notes: z.string().optional().describe("New notes"),
+        parameters: z
+          .array(
+            z.object({
+              key: z.string(),
+              value: z.union([z.string(), z.number(), z.boolean()]),
+              type: z.string().optional()
+            })
+          )
+          .optional()
+          .describe("Replace the trigger's configuration parameters"),
+        filters: z
+          .array(
+            z.object({
+              type: z.string(),
+              key: z.string().optional(),
+              value: z.string().optional(),
+              condition: z.string().optional()
+            })
+          )
+          .optional()
+          .describe("Replace the trigger's filters/conditions")
       }),
       handler: async ({
         trigger_id,
@@ -106,13 +150,19 @@ export function registerTriggerTools(store: ContainerStore) {
         trigger_id: string;
         [key: string]: unknown;
       }) => {
-        const updatesObj: Record<string, string> = {};
+        const updatesObj: Record<string, unknown> = {};
         if (updates.name !== undefined)
           updatesObj.name = updates.name as string;
         if (updates.folder_id !== undefined)
           updatesObj.parentFolderId = updates.folder_id as string;
         if (updates.notes !== undefined)
           updatesObj.notes = updates.notes as string;
+        if (updates.parameters !== undefined && updates.parameters !== null) {
+          updatesObj.parameter = updates.parameters as unknown[];
+        }
+        if (updates.filters !== undefined && updates.filters !== null) {
+          updatesObj.filter = updates.filters as unknown[];
+        }
         const trigger = store.updateTrigger(
           trigger_id,
           updatesObj as Partial<Trigger>
