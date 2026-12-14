@@ -59,26 +59,48 @@ function getFiringGroup(tag: Tag): { group: string; priority: number } {
 // Consent Mode Detection Helpers
 // ---------------------------------------------------------------------------
 
-const CONSENT_KEYWORDS = [
-  "consent",
-  "gdpr",
-  "ccpa",
-  "cmp",
-  "consent_mode",
-  "consentmode",
+const CONSENT_TYPES = new Set([
   "ad_storage",
+  "ad_user_data",
+  "ad_personalization",
   "analytics_storage",
   "functionality_storage",
   "personalization_storage",
-  "security_storage",
-  "grant",
-  "deny",
-  "default_consent",
-  "update_consent",
-  "google.consent",
-  "consent.status",
-  "data_layer_version"
-];
+  "security_storage"
+]);
+
+const CONSENT_HINT =
+  /(?:^|[^a-z0-9])(?:consent(?:_?mode)?|gdpr|ccpa|cmp|(?:ad|analytics|functionality|personalization|security)_storage|ad_user_data|ad_personalization)(?=$|[^a-z0-9])/i;
+
+type ConsentCommand = "default" | "update";
+
+function getConsentCommandReferences(tag: Tag): ConsentCommand[] {
+  const parameters = tag.parameter ?? [];
+  const command = parameters.find(
+    (parameter) => parameter.key === "command"
+  )?.value;
+  const hasConsentState = parameters.some(
+    (parameter) =>
+      CONSENT_TYPES.has(parameter.key) &&
+      (parameter.value === "granted" || parameter.value === "denied")
+  );
+  const code =
+    tag.type === "html"
+      ? parameters.find((parameter) => parameter.key === "html")?.value
+      : undefined;
+  const commands = new Set<ConsentCommand>();
+  if (hasConsentState && (command === "default" || command === "update")) {
+    commands.add(command);
+  }
+  if (typeof code === "string") {
+    for (const match of code.matchAll(
+      /\bgtag\s*\(\s*['"]consent['"]\s*,\s*['"](default|update)['"]/g
+    )) {
+      commands.add(match[1] as ConsentCommand);
+    }
+  }
+  return [...commands];
+}
 
 /**
  * Google tag templates that implement their own built-in Consent Mode checks.
@@ -91,7 +113,11 @@ const GOOGLE_CONSENT_AWARE_TAG_TYPES = new Set([
   "gclidw",
   "awct",
   "flc",
-  "fls",
+  "fls"
+]);
+
+const LIKELY_GOOGLE_DATA_COLLECTION_TAG_TYPES = new Set([
+  ...GOOGLE_CONSENT_AWARE_TAG_TYPES,
   "ua",
   "gf",
   "dbm",
@@ -101,9 +127,7 @@ const GOOGLE_CONSENT_AWARE_TAG_TYPES = new Set([
 ]);
 
 function containsConsentKeyword(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  const lower = value.toLowerCase();
-  return CONSENT_KEYWORDS.some((kw) => lower.includes(kw.toLowerCase()));
+  return typeof value === "string" && CONSENT_HINT.test(value);
 }
 
 function hasConsentReferences(params: unknown[]): boolean {
@@ -119,20 +143,25 @@ function hasConsentReferences(params: unknown[]): boolean {
 function hasAdditionalConsentChecks(tag: Tag): boolean {
   if (tag.consentSettings?.consentStatus !== "NEEDED") return false;
 
-  const consentType = tag.consentSettings.consentType;
-  if (Array.isArray(consentType)) return consentType.length > 0;
-  if (!consentType || typeof consentType !== "object") return false;
-
-  const list = (consentType as { list?: unknown }).list;
-  return Array.isArray(list) && list.length > 0;
+  const consentType: unknown = tag.consentSettings.consentType;
+  const entries =
+    consentType && typeof consentType === "object" && "list" in consentType
+      ? consentType.list
+      : consentType;
+  return (
+    Array.isArray(entries) &&
+    entries.some((entry: unknown) => {
+      const name =
+        entry && typeof entry === "object" && "value" in entry
+          ? entry.value
+          : entry;
+      return typeof name === "string" && name.trim().length > 0;
+    })
+  );
 }
 
-function isConsentProtectedTag(tag: Tag): boolean {
-  return (
-    GOOGLE_CONSENT_AWARE_TAG_TYPES.has(tag.type) ||
-    hasAdditionalConsentChecks(tag) ||
-    (tag.blockingTriggerId ?? []).length > 0
-  );
+function isActiveTag(tag: Tag): boolean {
+  return tag.enabled !== false && tag.paused !== true;
 }
 
 /**
@@ -149,29 +178,24 @@ function isLikelyConsentBlockingTrigger(
   trigger: Trigger,
   store: ContainerStore
 ): boolean {
-  if (containsConsentKeyword(trigger.name)) return true;
-
-  if (Array.isArray(trigger.filter)) {
-    for (const filt of trigger.filter) {
-      if (Array.isArray(filt?.parameter)) {
-        if (hasConsentReferences(filt.parameter)) return true;
-      }
-    }
-  }
-
-  for (const tag of store.tags) {
-    if (
-      isLikelyDataCollectionTag(tag) &&
+  const isException = store.tags.some(
+    (tag) =>
+      isActiveTag(tag) &&
       (tag.blockingTriggerId ?? []).includes(trigger.triggerId)
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+  );
+  return (
+    isException &&
+    (containsConsentKeyword(trigger.name) ||
+      hasConsentReferences([
+        trigger.filter,
+        trigger.customEventFilter,
+        trigger.autoEventFilter
+      ]))
+  );
 }
 
 function isConsentManagementTag(tag: Tag): boolean {
+  if (getConsentCommandReferences(tag).length > 0) return true;
   if (containsConsentKeyword(tag.name)) return true;
   if (Array.isArray(tag.parameter) && hasConsentReferences(tag.parameter))
     return true;
@@ -211,7 +235,10 @@ function getSequencingDependencies(tag: Tag): {
 // ---------------------------------------------------------------------------
 
 function isLikelyDataCollectionTag(tag: Tag): boolean {
-  if (GOOGLE_CONSENT_AWARE_TAG_TYPES.has(tag.type) || tag.type === "img") {
+  if (
+    LIKELY_GOOGLE_DATA_COLLECTION_TAG_TYPES.has(tag.type) ||
+    tag.type === "img"
+  ) {
     return true;
   }
   if (tag.type !== "html") return false;
@@ -335,6 +362,12 @@ function analyzeTagFiringOrder(store: ContainerStore) {
 
 function analyzeConsentSetup(store: ContainerStore): {
   consent_detected: boolean;
+  consent_evidence: {
+    command_references: { tag_id: string; commands: ConsentCommand[] }[];
+    tags_with_built_in_checks: string[];
+    tags_with_additional_checks: string[];
+    runtime_status: "unknown";
+  };
   consent_management_tags: {
     tag_id: string;
     name: string;
@@ -354,106 +387,85 @@ function analyzeConsentSetup(store: ContainerStore): {
   const issues: LifecycleIssue[] = [];
   const consentPatterns: string[] = [];
 
-  const consentTags = store.tags.filter(isConsentManagementTag);
-  const consentManagementTags = consentTags.map((t) => ({
-    tag_id: t.tagId,
-    name: t.name,
-    detection_reason: containsConsentKeyword(t.name)
-      ? "tag_name"
-      : "tag_parameters"
+  const activeTags = store.tags.filter(isActiveTag);
+  const consentTags = activeTags.filter(isConsentManagementTag);
+  const consentManagementTags = consentTags.map((tag) => ({
+    tag_id: tag.tagId,
+    name: tag.name,
+    detection_reason:
+      getConsentCommandReferences(tag).length > 0
+        ? "consent_command_reference"
+        : containsConsentKeyword(tag.name)
+          ? "tag_name"
+          : "tag_parameters"
   }));
 
-  const consentVars = store.variables.filter(isConsentVariable);
-  const consentVariables = consentVars.map((v) => ({
-    variable_id: v.variableId,
-    name: v.name,
-    type: v.type
-  }));
-
+  const consentVariables = store.variables
+    .filter(isConsentVariable)
+    .map((variable) => ({
+      variable_id: variable.variableId,
+      name: variable.name,
+      type: variable.type
+    }));
   const consentBlockingTriggers = store.triggers
     .filter((trigger) => isLikelyConsentBlockingTrigger(trigger, store))
-    .map((t) => ({
-      trigger_id: t.triggerId,
-      name: t.name,
-      type: t.type,
-      blocked_tags_count: store.tags.filter((tag) =>
-        (tag.blockingTriggerId ?? []).includes(t.triggerId)
+    .map((trigger) => ({
+      trigger_id: trigger.triggerId,
+      name: trigger.name,
+      type: trigger.type,
+      blocked_tags_count: activeTags.filter((tag) =>
+        (tag.blockingTriggerId ?? []).includes(trigger.triggerId)
       ).length
     }));
 
+  const commands = consentTags
+    .map((tag) => ({
+      tag_id: tag.tagId,
+      commands: getConsentCommandReferences(tag)
+    }))
+    .filter((entry) => entry.commands.length > 0);
   const consentDetected =
     consentTags.length > 0 ||
-    consentVars.length > 0 ||
+    consentVariables.length > 0 ||
     consentBlockingTriggers.length > 0;
-
-  if (consentTags.length > 0) {
-    consentPatterns.push("consent_management_tags");
-  }
-  if (consentVars.length > 0) {
+  if (consentTags.length > 0) consentPatterns.push("consent_management_tags");
+  if (consentVariables.length > 0)
     consentPatterns.push("consent_state_variables");
-  }
-  if (consentBlockingTriggers.length > 0) {
+  if (consentBlockingTriggers.length > 0)
     consentPatterns.push("consent_blocking_triggers");
-  }
 
-  for (const trigger of consentBlockingTriggers) {
-    const trig = store.triggers.find((t) => t.triggerId === trigger.trigger_id);
-    if (trig && (trig.type === "timer" || trig.type === "custom")) {
-      consentPatterns.push("consent_initialization");
-      break;
-    }
-  }
-
-  // Issues
-  const isWebContainer = store.containerInfo.usageContext?.includes(1);
-  if (isWebContainer && !consentDetected && store.tags.length > 0) {
+  const isWebContainer = store.containerInfo.usageContext.some(
+    (context) => context === 1 || String(context).toUpperCase() === "WEB"
+  );
+  if (isWebContainer && !consentDetected && activeTags.length > 0) {
     issues.push({
       severity: "warning",
       category: "consent_missing",
       message:
-        "No consent management detected in a web container. If this site serves users in EEA/UK or under CCPA, Consent Mode v2 is required for Google tags.",
+        "No consent management indicators were found in this web container export.",
       recommendation:
-        "Add a consent management tag (e.g., Google Consent Mode) and blocking triggers for data collection tags."
+        "Check whether a consent platform or consent commands run outside this container. Use Tag Assistant to verify consent defaults and updates."
     });
   }
 
   if (consentDetected) {
-    const unprotectedTags = store.tags.filter(
+    const tagsWithoutAdditionalChecks = activeTags.filter(
       (tag) =>
         isLikelyDataCollectionTag(tag) &&
-        !isConsentProtectedTag(tag) &&
-        tag.enabled !== false
+        !GOOGLE_CONSENT_AWARE_TAG_TYPES.has(tag.type) &&
+        !hasAdditionalConsentChecks(tag)
     );
 
-    if (unprotectedTags.length > 0) {
+    if (tagsWithoutAdditionalChecks.length > 0) {
       issues.push({
-        severity: "critical",
+        severity: "warning",
         category: "unprotected_data_collection",
-        message: `${unprotectedTags.length} non-Google data collection tag(s) have no consent protection despite consent management being present. These tags may fire before consent is granted.`,
-        affected_tags: unprotectedTags.map((t) => t.name),
+        message:
+          "Potential data collection tags have no recognized built-in or additional GTM consent checks. Trigger and script behavior needs runtime verification.",
+        affected_tags: tagsWithoutAdditionalChecks.map((tag) => tag.name),
         recommendation:
-          "Add GTM additional consent checks or use a consent-aware firing/blocking trigger for these tags."
+          "Verify the firing and exception conditions against the intended consent types. Check tag behavior before and after consent changes in Tag Assistant."
       });
-    }
-  }
-
-  if (consentDetected) {
-    for (const consentTag of consentTags) {
-      const firingTriggers = (consentTag.firingTriggerId ?? [])
-        .map((id) => store.triggers.find((t) => t.triggerId === id))
-        .filter(Boolean) as Trigger[];
-
-      const firesOnAllPages = firingTriggers.some(
-        (t) => t.type === "pageview" && (!t.filter || t.filter.length === 0)
-      );
-      if (firesOnAllPages) {
-        issues.push({
-          severity: "info",
-          category: "consent_firing_scope",
-          message: `Consent tag "${consentTag.name}" fires on all pages. This is typically correct for consent initialization, but verify it does not send data before consent.`,
-          affected_tags: [consentTag.name]
-        });
-      }
     }
   }
 
@@ -474,47 +486,27 @@ function analyzeConsentSetup(store: ContainerStore): {
     }
   }
 
-  if (consentTags.length > 0) {
-    for (const consentTag of consentTags) {
-      const consentGroup = getFiringGroup(consentTag);
-      for (const dataTag of store.tags) {
-        if (
-          isLikelyDataCollectionTag(dataTag) &&
-          dataTag.tagId !== consentTag.tagId
-        ) {
-          const dataGroup = getFiringGroup(dataTag);
-          if (consentGroup.priority > dataGroup.priority) {
-            issues.push({
-              severity: "warning",
-              category: "consent_timing",
-              message: `Consent tag "${consentTag.name}" (${consentGroup.group}) may fire after data collection tag "${dataTag.name}" (${dataGroup.group}). Consent should be set before data collection evaluates.`,
-              affected_tags: [consentTag.name, dataTag.name],
-              recommendation:
-                "Move the consent tag to a higher-priority firing group (e.g., use a Google tag type or ensure lower tagId), or add sequencing."
-            });
-          }
-        }
-      }
-    }
+  let summary = "No consent management indicators were found in the export.";
+  if (consentDetected) {
+    summary = "The export contains consent-related indicators.";
   }
-
-  let recommendationSummary = "";
-  if (!consentDetected) {
-    recommendationSummary =
-      "No consent management detected. Consider implementing Consent Mode v2 if your site serves users in regulated regions.";
-  } else if (issues.some((i) => i.severity === "critical")) {
-    recommendationSummary =
-      "Consent management is partially configured but has critical issues. Review unprotected data collection tags and orphaned trigger references.";
-  } else if (issues.length > 0) {
-    recommendationSummary =
-      "Consent management is configured with minor issues. Review timing and scope recommendations.";
-  } else {
-    recommendationSummary =
-      "Consent management appears properly configured. Data collection tags use built-in Google consent checks or explicit consent protection, and consent tags fire in the correct lifecycle phase.";
+  if (issues.some((issue) => issue.severity === "critical")) {
+    summary += " Review the critical configuration issues.";
   }
+  const recommendationSummary = `${summary} Verify consent defaults, updates, regional behavior, and tag firing in Tag Assistant.`;
 
   return {
     consent_detected: consentDetected,
+    consent_evidence: {
+      command_references: commands,
+      tags_with_built_in_checks: activeTags
+        .filter((tag) => GOOGLE_CONSENT_AWARE_TAG_TYPES.has(tag.type))
+        .map((tag) => tag.tagId),
+      tags_with_additional_checks: activeTags
+        .filter(hasAdditionalConsentChecks)
+        .map((tag) => tag.tagId),
+      runtime_status: "unknown"
+    },
     consent_management_tags: consentManagementTags,
     consent_variables: consentVariables,
     consent_blocking_triggers: consentBlockingTriggers,
@@ -595,22 +587,26 @@ function getTagLifecycle(
   );
 
   const hasConsentSetup =
-    store.tags.some(isConsentManagementTag) ||
+    store.tags.some(
+      (candidate) => isActiveTag(candidate) && isConsentManagementTag(candidate)
+    ) ||
     store.triggers.some((t) => isLikelyConsentBlockingTrigger(t, store)) ||
     store.variables.some(isConsentVariable);
 
   if (
     lifecyclePhase === "data_collection" &&
     hasConsentSetup &&
-    !isConsentProtectedTag(tag)
+    isActiveTag(tag) &&
+    !tagHasBuiltInConsentChecks &&
+    !tagHasConsentGating
   ) {
     issues.push({
-      severity: "critical",
+      severity: "warning",
       category: "unprotected_data_collection",
       message:
-        "This non-Google data collection tag has no consent protection in a consent-enabled container. It may fire before consent is granted.",
+        "This potential data collection tag has no recognized built-in or additional GTM consent checks.",
       recommendation:
-        "Add GTM additional consent checks or use a consent-aware firing/blocking trigger."
+        "Verify its firing and exception conditions before and after consent changes in Tag Assistant."
     });
   }
 
@@ -660,23 +656,6 @@ function getTagLifecycle(
     });
   }
 
-  if (lifecyclePhase === "consent_management") {
-    for (const dcTag of store.tags) {
-      if (getTagLifecyclePhase(dcTag, store) === "data_collection") {
-        const dcGroup = getFiringGroup(dcTag);
-        if (priority > dcGroup.priority) {
-          issues.push({
-            severity: "warning",
-            category: "consent_timing",
-            message: `This consent tag fires in group "${group}" after data collection tag "${dcTag.name}" in group "${dcGroup.group}".`,
-            recommendation:
-              "Ensure consent is set before data collection tags evaluate."
-          });
-        }
-      }
-    }
-  }
-
   return {
     tag_id: tag.tagId,
     tag_name: tag.name,
@@ -722,7 +701,7 @@ export function registerLifecycleTools(store: ContainerStore) {
     {
       name: "gtm_analyze_tag_firing_order",
       description:
-        "Analyze the deterministic tag firing order for the loaded container. Reports the evaluation sequence (Google tags → Custom HTML → Custom Image → Custom Templates), position within each group, sequencing dependencies (fires after/before), and potential ordering conflicts. Critical for understanding consent timing and tag execution order. Requires a loaded container.",
+        "Analyze the deterministic tag firing order for the loaded container. Reports the evaluation sequence (Google tags → Custom HTML → Custom Image → Custom Templates), position within each group, sequencing dependencies (fires after/before), and potential ordering conflicts. Requires a loaded container.",
       parameters: z.object({}),
       handler: async () => {
         if (!store.isLoaded) throw new ContainerNotLoadedError();
@@ -732,7 +711,7 @@ export function registerLifecycleTools(store: ContainerStore) {
     {
       name: "gtm_analyze_consent_setup",
       description:
-        "Analyze the container's consent management configuration. Detects consent management tags, consent state variables, consent blocking triggers, and consent initialization patterns. Reports issues like unprotected data collection tags, consent timing problems, orphaned blocking references, and missing consent setup. Issues are classified as critical/warning/info with recommendations. Requires a loaded container.",
+        "Inspect a loaded export for consent command references, consent-related hints, and built-in or additional GTM checks. Verify actual behavior in Tag Assistant.",
       parameters: z.object({}),
       handler: async () => {
         if (!store.isLoaded) throw new ContainerNotLoadedError();
@@ -742,7 +721,7 @@ export function registerLifecycleTools(store: ContainerStore) {
     {
       name: "gtm_get_tag_lifecycle",
       description:
-        "Get detailed lifecycle analysis for a specific tag. Reports the lifecycle phase (consent_management, data_collection, other), firing order position, trigger configuration, sequencing dependencies, consent relationships, and per-tag issues. Use to debug why a specific tag might fire at the wrong time or violate consent requirements. Requires a loaded container.",
+        "Get detailed lifecycle analysis for a specific tag. Reports the lifecycle phase (consent_management, data_collection, other), firing order position, trigger configuration, sequencing dependencies, consent relationships, and per-tag issues. Use these configuration details to guide verification in Tag Assistant. Requires a loaded container.",
       parameters: z.object({
         tag_id: z.string().optional().describe("Tag ID to analyze"),
         name: z

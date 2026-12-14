@@ -305,7 +305,7 @@ server.prompt(
 
 server.prompt(
   "audit_consent",
-  "Audit consent setup, tag firing order, and tag lifecycle for compliance issues",
+  "Inspect consent indicators in a GTM export and identify checks for Tag Assistant",
   {},
   async () => {
     return {
@@ -314,7 +314,7 @@ server.prompt(
           role: "user",
           content: {
             type: "text",
-            text: "Please audit the GTM container for consent mode compliance. Analyze the tag firing order, check consent management setup (consent tags, variables, blocking triggers), identify unprotected data collection tags, and report any timing or lifecycle issues. Provide specific recommendations for fixing any problems found."
+            text: "Inspect the GTM export for consent indicators and configuration issues. Identify references to consent defaults and updates, built-in consent behavior, and additional consent checks. Explain which settings are visible in the export and what to verify in Tag Assistant, including timing, regional behavior, and tag firing before and after consent changes."
           }
         }
       ]

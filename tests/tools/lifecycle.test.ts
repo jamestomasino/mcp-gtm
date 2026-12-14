@@ -157,12 +157,11 @@ describe("Lifecycle Tools", () => {
       expect(isLikelyConsentBlockingTrigger(allPages!, store)).toBe(false);
     });
 
-    it("detects blocking trigger by usage on data collection tags", () => {
-      const consentTrigger = store.triggers.find(
-        (t) => t.name === "Consent Granted - Block Until Accepted"
-      );
-      // This trigger is used as a blocking trigger on GA4 and HTML tags
-      expect(isLikelyConsentBlockingTrigger(consentTrigger!, store)).toBe(true);
+    it("does not infer consent from an unrelated exception on a data collection tag", () => {
+      const trigger = store.triggers.find((t) => t.name === "Purchase Event")!;
+      const tag = store.tags.find((t) => t.type === "gaawe")!;
+      tag.blockingTriggerId = [trigger.triggerId];
+      expect(isLikelyConsentBlockingTrigger(trigger, store)).toBe(false);
     });
   });
 
@@ -312,18 +311,22 @@ describe("Lifecycle Tools", () => {
         expect(result.consent_patterns).toContain("consent_management_tags");
         expect(result.consent_patterns).toContain("consent_state_variables");
         expect(result.consent_patterns).toContain("consent_blocking_triggers");
+        expect(result.consent_patterns).not.toContain("consent_initialization");
+        expect(result.consent_evidence).toMatchObject({
+          command_references: [{ tag_id: "1", commands: ["default"] }],
+          runtime_status: "unknown"
+        });
       });
 
-      it("flags unprotected data collection tags", () => {
+      it("flags potential data collection tags without additional checks", () => {
         const result = analyzeConsentSetup(store);
-        const criticalIssues = result.issues.filter(
+        const warnings = result.issues.filter(
           (i) =>
-            i.severity === "critical" &&
+            i.severity === "warning" &&
             i.category === "unprotected_data_collection"
         );
-        expect(criticalIssues.length).toBeGreaterThan(0);
-        // Non-Google HTML tags require explicit consent protection.
-        const affectedTags = criticalIssues[0]?.affected_tags ?? [];
+        expect(warnings.length).toBeGreaterThan(0);
+        const affectedTags = warnings[0]?.affected_tags ?? [];
         expect(affectedTags).toContain("Hotjar Tracking");
         expect(affectedTags).not.toContain("Google Ads Conversion");
         expect(affectedTags).not.toContain("Tag With No Firing Triggers");
@@ -344,6 +347,9 @@ describe("Lifecycle Tools", () => {
           (i) => i.category === "unprotected_data_collection"
         );
         expect(issue?.affected_tags ?? []).not.toContain("Hotjar Tracking");
+        expect(result.consent_evidence.tags_with_additional_checks).toContain(
+          hotjar.tagId
+        );
       });
 
       it("does not treat NOT_SET consent status as protection", () => {
@@ -355,6 +361,23 @@ describe("Lifecycle Tools", () => {
           (i) => i.category === "unprotected_data_collection"
         );
         expect(issue?.affected_tags).toContain("Hotjar Tracking");
+      });
+
+      it("records visible update references without claiming execution", () => {
+        const hotjar = store.tags.find((t) => t.name === "Hotjar Tracking")!;
+        hotjar.parameter = [
+          {
+            key: "html",
+            value: "gtag('consent', 'update', { 'ad_user_data': 'granted' });"
+          }
+        ];
+        const result = analyzeConsentSetup(store);
+        expect(result.consent_evidence.command_references).toContainEqual({
+          tag_id: hotjar.tagId,
+          commands: ["update"]
+        });
+        expect(result.consent_evidence.runtime_status).toBe("unknown");
+        expect(result.recommendation_summary).toContain("Tag Assistant");
       });
 
       it("flags orphaned blocking trigger references", () => {
@@ -413,6 +436,25 @@ describe("Lifecycle Tools", () => {
         expect(result.consent_variables).toEqual([]);
         expect(result.consent_blocking_triggers).toEqual([]);
       });
+
+      it("reports missing static evidence for WEB exports with an unrelated exception", () => {
+        store.data.containerVersion.container.usageContext = ["WEB"];
+        const tag = store.tags.find((t) => t.type === "html")!;
+        tag.blockingTriggerId = [store.triggers[0].triggerId];
+        const result = analyzeConsentSetup(store);
+
+        expect(result.consent_detected).toBe(false);
+        expect(result.consent_blocking_triggers).toEqual([]);
+        expect(result.consent_evidence.runtime_status).toBe("unknown");
+        expect(result.issues).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              category: "consent_missing",
+              severity: "warning"
+            })
+          ])
+        );
+      });
     });
   });
 
@@ -459,7 +501,7 @@ describe("Lifecycle Tools", () => {
       expect(result.firing_order.group).toBe("custom_image");
     });
 
-    it("flags unprotected data collection tag", () => {
+    it("flags a data collection tag without additional checks", () => {
       const result = getTagLifecycle(
         store.tags.find((t) => t.tagId === "6")!, // Custom HTML - no consent protection
         store
@@ -468,7 +510,7 @@ describe("Lifecycle Tools", () => {
         (i) => i.category === "unprotected_data_collection"
       );
       expect(unprotected).toBeDefined();
-      expect(unprotected!.severity).toBe("critical");
+      expect(unprotected!.severity).toBe("warning");
     });
 
     it("recognizes built-in Google consent checks", () => {

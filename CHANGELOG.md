@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.9.3] - 2026-12-14
+
+### Fixed
+- The consent audit distinguishes visible default and update commands, built-in and additional consent checks, and behavior that requires Tag Assistant verification.
+- Ordinary trigger exceptions no longer count as consent evidence or protection. Web checks accept both export formats.
+
+---
+
 ## [0.9.2] - 2026-12-14
 
 ### Fixed
