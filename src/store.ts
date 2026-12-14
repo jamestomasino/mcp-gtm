@@ -1,5 +1,5 @@
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { GtmExportSchema } from "./schemas/export.js";
 import type {
   BuiltInVariable,
@@ -18,6 +18,7 @@ import { TriggerSchema } from "./schemas/trigger.js";
 import { VariableSchema } from "./schemas/variable.js";
 import { readGtmExport, serializeGtmExport } from "./utils/containerExport.js";
 import { nextId } from "./utils/entity.js";
+import { GtmFilePolicy } from "./utils/filePolicy.js";
 
 /**
  * ContainerStore — in-memory state for a loaded GTM container.
@@ -30,6 +31,7 @@ export class ContainerStore {
   private _undoStack: GtmExport[] = [];
   private _redoStack: GtmExport[] = [];
   private readonly MAX_UNDO = 50;
+  private readonly filePolicy = new GtmFilePolicy();
 
   /** Whether a container is currently loaded */
   get isLoaded(): boolean {
@@ -53,13 +55,18 @@ export class ContainerStore {
 
   /** Load a container from a JSON file path */
   load(filePath: string): void {
-    const { data, flatLayout } = readGtmExport(filePath);
+    const { data, flatLayout } = readGtmExport(filePath, this.filePolicy);
     this._data = data;
     this._flatLayout = flatLayout;
     this._sourcePath = filePath;
     // Clear undo/redo stacks on load
     this._undoStack = [];
     this._redoStack = [];
+  }
+
+  /** Read an export for comparison without modifying the loaded container. */
+  readExportFile(filePath: string): GtmExport {
+    return readGtmExport(filePath, this.filePolicy).data;
   }
 
   /** Get the full export data (throws if not loaded) */
@@ -375,8 +382,8 @@ export class ContainerStore {
 
   /** Export current state to a JSON file */
   exportTo(filePath: string): void {
+    const destination = this.filePolicy.exportDestination(filePath);
     const content = serializeGtmExport(this.data, this._flatLayout);
-    const destination = resolve(filePath);
     const temporaryDirectory = mkdtempSync(
       join(dirname(destination), ".mcp-gtm-")
     );

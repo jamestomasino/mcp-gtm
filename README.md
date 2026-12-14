@@ -159,6 +159,9 @@ Pre-built prompt templates for common workflows:
 |---|---|
 | `GTM_CONTAINER_FILE` | Path to a GTM export JSON file. Auto-loaded on startup. |
 | `GTM_READ_ONLY` | Set to any value to disable edits, export, undo, and redo. Container loading and inspection remain available. |
+| `GTM_FILE_ROOTS` | Restrict load, diff, and export to existing directories. Separate paths with `:` on Unix or `;` on Windows. |
+
+Input JSON must be a regular file and is limited to 32 MiB and 128 levels of nesting. Configure file roots in directories you control.
 
 ## Development
 

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { ContainerStore } from "../store.js";
 import { diffContainerVersions } from "../utils/containerDiff.js";
-import { readGtmExport } from "../utils/containerExport.js";
 import { textResult } from "../utils/response.js";
 
 /** Export and diff tools */
@@ -44,8 +43,8 @@ export function registerExportTools(store: ContainerStore) {
         file_a: string;
         file_b: string;
       }) => {
-        const a = readGtmExport(file_a).data.containerVersion;
-        const b = readGtmExport(file_b).data.containerVersion;
+        const a = store.readExportFile(file_a).containerVersion;
+        const b = store.readExportFile(file_b).containerVersion;
         return textResult(diffContainerVersions(a, b));
       }
     }

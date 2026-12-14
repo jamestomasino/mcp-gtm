@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { type GtmExport, GtmExportSchema } from "../schemas/export.js";
+import type { GtmFilePolicy } from "./filePolicy.js";
 
 const collections = {
   tag: ["tag"],
@@ -20,11 +20,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function readGtmExport(filePath: string): {
+export function readGtmExport(
+  filePath: string,
+  filePolicy: GtmFilePolicy
+): {
   data: GtmExport;
   flatLayout: FlatLayout;
 } {
-  const parsed: unknown = JSON.parse(readFileSync(filePath, "utf-8"));
+  const parsed = filePolicy.readJson(filePath);
   const version = isRecord(parsed) ? parsed.containerVersion : undefined;
   const container = isRecord(version) ? version.container : undefined;
   const flatLayout: FlatLayout = new Map();

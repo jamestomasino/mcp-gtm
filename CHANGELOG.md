@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.13.0] - 2026-12-14
+
+### Added
+- Restrict load, diff, and export paths to configured directories with `GTM_FILE_ROOTS`.
+
+### Changed
+- Load and diff accept regular JSON files up to 32 MiB and 128 levels of nesting.
+
+---
+
 ## [0.12.1] - 2026-12-14
 
 ### Fixed
