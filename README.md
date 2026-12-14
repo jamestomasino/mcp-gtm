@@ -29,7 +29,7 @@ Or configure in your MCP client:
 }
 ```
 
-## Tools (47 total)
+## Tools (48 total)
 
 ### Container
 | Tool | Description |
@@ -81,10 +81,11 @@ Or configure in your MCP client:
 ### Analysis
 | Tool | Description |
 |------|-------------|
-| `gtm_get_tag_dependencies` | Show tag trigger dependencies |
-| `gtm_find_unused_entities` | Find unused tags/triggers/variables |
-| `gtm_find_orphaned_triggers` | Find triggers not used by any tag |
-| `gtm_validate_container` | Run full Zod validation |
+| `gtm_get_tag_dependencies` | Show tag, trigger, and variable references |
+| `gtm_check_delete` | Preview inbound references before deleting an entity |
+| `gtm_find_unused_entities` | Find paused tags and entities with no observed references |
+| `gtm_find_orphaned_triggers` | Find triggers with no observed references |
+| `gtm_validate_container` | Check the export schema and report missing, ambiguous, or cyclic references |
 
 ### Lifecycle
 | Tool | Description |

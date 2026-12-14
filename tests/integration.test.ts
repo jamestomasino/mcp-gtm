@@ -81,13 +81,13 @@ async function connectClient(store: ContainerStore) {
 
 describe("MCP protocol integration", () => {
   describe("tool listing", () => {
-    it("should list all 31 tools", async () => {
+    it("should list all 48 tools", async () => {
       const store = new ContainerStore();
       const { client, clientTransport, serverTransport } = await connectClient(store);
       try {
         const tools = await client.listTools();
         const toolNames = tools.tools.map((t) => t.name);
-        expect(toolNames.length).toBe(47);
+        expect(toolNames.length).toBe(48);
         expect(toolNames).toContain("gtm_load_container");
         expect(toolNames).toContain("gtm_list_tags");
         expect(toolNames).toContain("gtm_create_tag");

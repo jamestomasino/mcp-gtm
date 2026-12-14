@@ -1,100 +1,13 @@
 import { z } from "zod";
 import type { ContainerStore } from "../store.js";
 import { resolveTriggerNames } from "../utils/entity.js";
+import { inspectReferences } from "../utils/references.js";
 import { textResult } from "../utils/response.js";
 import {
   getTagTypeName,
   getTriggerTypeName,
   getVariableTypeName
 } from "../utils/typeCodes.js";
-
-/**
- * Extract all {{variable}} references from a parameter list.
- * Handles nested lists (MAP, LIST types) recursively.
- */
-function extractVariableReferences(value: unknown): string[] {
-  const refs = new Set<string>();
-  function walk(v: unknown) {
-    if (typeof v === "string") {
-      const matches = v.match(/\{\{([^}]+)\}\}/g);
-      if (matches) {
-        for (const m of matches) {
-          refs.add(m.slice(2, -2));
-        }
-      }
-    } else if (Array.isArray(v)) {
-      for (const item of v) walk(item);
-    } else if (v && typeof v === "object") {
-      for (const val of Object.values(v)) walk(val);
-    }
-  }
-  walk(value);
-  return [...refs];
-}
-
-/**
- * Collect all parameter blocks from tags and triggers, then extract variable references.
- */
-function collectReferencedVariableNames(store: ContainerStore): Set<string> {
-  const referenced = new Set<string>();
-
-  for (const tag of store.tags) {
-    if (Array.isArray(tag.parameter)) {
-      for (const param of tag.parameter) {
-        const refs = extractVariableReferences(param.value);
-        refs.forEach((r) => referenced.add(r));
-        if (Array.isArray(param.list)) {
-          for (const item of param.list) {
-            const itemRefs = extractVariableReferences(item);
-            itemRefs.forEach((r) => referenced.add(r));
-          }
-        }
-      }
-    }
-  }
-
-  for (const trigger of store.triggers) {
-    if (Array.isArray(trigger.filter)) {
-      for (const filt of trigger.filter) {
-        if (Array.isArray(filt?.parameter)) {
-          for (const param of filt.parameter) {
-            const refs = extractVariableReferences(param.value);
-            refs.forEach((r) => referenced.add(r));
-          }
-        }
-      }
-    }
-    if (Array.isArray(trigger.parameter)) {
-      for (const param of trigger.parameter) {
-        const refs = extractVariableReferences(param.value);
-        refs.forEach((r) => referenced.add(r));
-        if (Array.isArray(param.list)) {
-          for (const item of param.list) {
-            const itemRefs = extractVariableReferences(item);
-            itemRefs.forEach((r) => referenced.add(r));
-          }
-        }
-      }
-    }
-  }
-
-  for (const variable of store.variables) {
-    if (Array.isArray(variable.parameter)) {
-      for (const param of variable.parameter) {
-        const refs = extractVariableReferences(param.value);
-        refs.forEach((r) => referenced.add(r));
-        if (Array.isArray(param.list)) {
-          for (const item of param.list) {
-            const itemRefs = extractVariableReferences(item);
-            itemRefs.forEach((r) => referenced.add(r));
-          }
-        }
-      }
-    }
-  }
-
-  return referenced;
-}
 
 /** Analysis tools: dependencies, unused entities, orphaned triggers, validation */
 export function registerAnalysisTools(store: ContainerStore) {
@@ -122,12 +35,28 @@ export function registerAnalysisTools(store: ContainerStore) {
             `Tag not found. Provided: tag_id=${tag_id ?? "none"}, name=${name ?? "none"}`
           );
         }
+        const graph = inspectReferences(store.data.containerVersion.container);
+        const references = graph.references.filter(
+          (reference) => reference.from.data === tag
+        );
+        const variableNames = new Set(
+          references
+            .filter((reference) => reference.to === "variable")
+            .map((reference) => reference.target)
+        );
         return textResult({
           tag_id: tag.tagId,
           tag_name: tag.name,
           firing_triggers: (tag.firingTriggerId ?? []).map((id) => ({
             trigger_id: id,
             trigger_name: resolveTriggerNames([id], store.triggers)[0]
+          })),
+          variables: [...variableNames],
+          references: references.map((reference) => ({
+            kind: reference.to,
+            target: reference.target,
+            field: reference.field,
+            ...(reference.weak ? { weak: true } : {})
           })),
           blocking_triggers: (tag.blockingTriggerId ?? []).map((id) => ({
             trigger_id: id,
@@ -137,9 +66,56 @@ export function registerAnalysisTools(store: ContainerStore) {
       }
     },
     {
+      name: "gtm_check_delete",
+      description:
+        "Preview references that may break if an entity is deleted. Uses the loaded export and does not edit it.",
+      parameters: z.object({
+        kind: z.enum(["tag", "trigger", "variable", "folder"]),
+        id: z.string()
+      }),
+      handler: async ({
+        kind,
+        id
+      }: {
+        kind: "tag" | "trigger" | "variable" | "folder";
+        id: string;
+      }) => {
+        const graph = inspectReferences(store.data.containerVersion.container);
+        const matches = graph.entities.filter(
+          (entity) => entity.kind === kind && entity.id === id
+        );
+        if (matches.length === 0)
+          throw new Error(`Entity not found: ${kind} ${id}`);
+        if (matches.length > 1)
+          throw new Error(`Invalid duplicate ${kind} ID: ${id}`);
+        const [entity] = matches;
+        const inbound = graph.references
+          .filter(
+            (edge) =>
+              edge.from !== entity &&
+              edge.to === kind &&
+              edge.target === entity[edge.by]
+          )
+          .map((edge) => ({
+            kind: edge.from.kind,
+            id: edge.from.id,
+            name: edge.from.name,
+            field: edge.field,
+            weak: edge.weak ?? false
+          }));
+        return textResult({
+          kind,
+          id,
+          name: entity.name,
+          reference_coverage: "loaded_export_only",
+          inbound_references: inbound
+        });
+      }
+    },
+    {
       name: "gtm_find_unused_entities",
       description:
-        "Find tags, triggers, or variables not referenced by any other entity. Variables are classified by type (data_layer, custom_js, constant, lookup_table, etc.) and only those with no parameter references anywhere are reported unused. Requires a loaded container.",
+        "Find paused tags and triggers or variables with no detected references in the loaded export. Use the results to review candidates before deleting; a partial export and external code can hide references.",
       parameters: z.object({
         entity_type: z
           .enum(["tags", "triggers", "variables", "all"])
@@ -153,14 +129,15 @@ export function registerAnalysisTools(store: ContainerStore) {
           { id: string; name: string; type?: string; type_name?: string }[]
         > = {};
 
+        const { references } = inspectReferences(
+          store.data.containerVersion.container
+        );
         if (entity_type === "triggers" || entity_type === "all") {
-          const usedTriggerIds = new Set<string>();
-          store.tags.forEach((tag) => {
-            (tag.firingTriggerId ?? []).forEach((id) => usedTriggerIds.add(id));
-            (tag.blockingTriggerId ?? []).forEach((id) =>
-              usedTriggerIds.add(id)
-            );
-          });
+          const usedTriggerIds = new Set(
+            references
+              .filter((edge) => edge.to === "trigger")
+              .map((edge) => edge.target)
+          );
           result.triggers = store.triggers
             .filter((t) => !usedTriggerIds.has(t.triggerId))
             .map((t) => ({
@@ -172,9 +149,13 @@ export function registerAnalysisTools(store: ContainerStore) {
         }
 
         if (entity_type === "variables" || entity_type === "all") {
-          const referencedNames = collectReferencedVariableNames(store);
+          const names = new Set(
+            references
+              .filter((edge) => edge.to === "variable")
+              .map((edge) => edge.target)
+          );
           result.variables = store.variables
-            .filter((v) => !referencedNames.has(v.name))
+            .filter((v) => !names.has(v.name))
             .map((v) => ({
               id: v.variableId,
               name: v.name,
@@ -184,8 +165,25 @@ export function registerAnalysisTools(store: ContainerStore) {
         }
 
         if (entity_type === "tags" || entity_type === "all") {
+          const tagReferences = references.filter((edge) => edge.to === "tag");
+          const tagIds = new Set(
+            tagReferences
+              .filter((edge) => edge.by === "id")
+              .map((edge) => edge.target)
+          );
+          const tagNames = new Set(
+            tagReferences
+              .filter((edge) => edge.by === "name")
+              .map((edge) => edge.target)
+          );
           result.tags = store.tags
-            .filter((t) => !t.enabled)
+            .filter(
+              (t) =>
+                (t.paused === true ||
+                  (t.paused !== false && t.enabled === false)) &&
+                !tagIds.has(t.tagId) &&
+                !tagNames.has(t.name)
+            )
             .map((t) => ({
               id: t.tagId,
               name: t.name,
@@ -194,19 +192,26 @@ export function registerAnalysisTools(store: ContainerStore) {
             }));
         }
 
-        return textResult(result);
+        return textResult({
+          ...result,
+          reference_coverage: "loaded_export_only"
+        });
       }
     },
     {
       name: "gtm_find_orphaned_triggers",
       description:
-        "Find triggers not fired by any tag. Requires a loaded container.",
+        "Find triggers with no detected references in the loaded export.",
       parameters: z.object({}),
       handler: async () => {
-        const usedTriggerIds = new Set<string>();
-        store.tags.forEach((tag) => {
-          (tag.firingTriggerId ?? []).forEach((id) => usedTriggerIds.add(id));
-        });
+        const { references } = inspectReferences(
+          store.data.containerVersion.container
+        );
+        const usedTriggerIds = new Set(
+          references
+            .filter((edge) => edge.to === "trigger")
+            .map((edge) => edge.target)
+        );
         const orphaned = store.triggers
           .filter((t) => !usedTriggerIds.has(t.triggerId))
           .map((t) => ({
@@ -216,21 +221,27 @@ export function registerAnalysisTools(store: ContainerStore) {
           }));
         return textResult({
           orphaned_triggers: orphaned,
-          total_count: orphaned.length
+          total_count: orphaned.length,
+          reference_coverage: "loaded_export_only"
         });
       }
     },
     {
       name: "gtm_validate_container",
       description:
-        "Run full Zod validation on the loaded container, report all issues. Requires a loaded container.",
+        "Check the loaded export's structure and known GTM references. Reports unresolved variable names separately because exports can be partial.",
       parameters: z.object({}),
       handler: async () => {
-        const issues = store.validate();
+        const structuralIssues = store.validate();
+        const graph = inspectReferences(store.data.containerVersion.container);
+        const issues = [...structuralIssues, ...graph.issues];
         return textResult({
           valid: issues.length === 0,
           issue_count: issues.length,
-          issues
+          issues,
+          structural_valid: structuralIssues.length === 0,
+          reference_coverage: "loaded_export_only",
+          unresolved_variables: graph.unresolvedVariables
         });
       }
     }

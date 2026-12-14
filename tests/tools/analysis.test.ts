@@ -82,5 +82,43 @@ describe("Analysis tools", () => {
       expect(text.issue_count).toBe(0);
       expect(text.issues.length).toBe(0);
     });
+
+    it("reports a missing trigger separately from successful structural validation", async () => {
+      store.deleteTrigger("1");
+      const result = await tools.find((tool) => tool.name === "gtm_validate_container")!.handler({});
+      const output = JSON.parse(result.content[0].text);
+      expect(output.valid).toBe(false);
+      expect(output.structural_valid).toBe(true);
+      expect(output.issues).toEqual(expect.arrayContaining([
+        expect.stringContaining('missing trigger "1"')
+      ]));
+    });
+
+    it("allows known built-in triggers and identifies variable dependency cycles", async () => {
+      store.updateTag("1", { firingTriggerId: ["2147479553"] });
+      store.updateVariable("1", { parameter: [{ key: "value", value: "{{Event Name}}" }] });
+      store.updateVariable("2", { parameter: [{ key: "value", value: "{{Page URL}}" }] });
+      const result = await tools.find((tool) => tool.name === "gtm_validate_container")!.handler({});
+      const output = JSON.parse(result.content[0].text);
+      expect(output.issues).toEqual(["Cyclic variable dependency: Page URL → Event Name → Page URL"]);
+    });
+  });
+
+  it("counts exception and nested map references and previews inbound dependencies", async () => {
+    store.updateTag("1", {
+      blockingTriggerId: ["3"],
+      parameter: [{ key: "map", type: "MAP", map: [{ key: "url", value: "{{Page URL}}" }] }]
+    });
+    const orphaned = await tools.find((tool) => tool.name === "gtm_find_orphaned_triggers")!.handler({});
+    expect(JSON.parse(orphaned.content[0].text).orphaned_triggers).toEqual([]);
+
+    const dependency = await tools.find((tool) => tool.name === "gtm_get_tag_dependencies")!.handler({ tag_id: "1" });
+    expect(JSON.parse(dependency.content[0].text).variables).toEqual(["Page URL"]);
+
+    const impact = await tools.find((tool) => tool.name === "gtm_check_delete")!.handler({ kind: "trigger", id: "3" });
+    expect(JSON.parse(impact.content[0].text).inbound_references).toEqual([
+      expect.objectContaining({ kind: "tag", id: "1", field: "blockingTriggerId" })
+    ]);
+    expect(store.triggers.some((trigger) => trigger.triggerId === "3")).toBe(true);
   });
 });

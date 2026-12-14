@@ -14,6 +14,16 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.11.0] - 2026-12-14
+
+### Added
+- Preview inbound references with `gtm_check_delete`. Validation now reports dangling, ambiguous, duplicate, and cyclic references found in the loaded export alongside structural validation.
+
+### Fixed
+- Dependency and cleanup tools account for exception triggers, nested parameter maps, and other references in the export. Paused tags and enabled tags are distinguished consistently.
+
+---
+
 ## [0.10.0] - 2026-12-14
 
 ### Added
