@@ -6,6 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { ContainerStore } from "./store.js";
 import { registerAnalysisTools } from "./tools/analysis.js";
+import { getToolCapability } from "./tools/capabilities.js";
 import { registerContainerTools } from "./tools/container.js";
 import { registerExportTools } from "./tools/export.js";
 import { registerFolderTools } from "./tools/folders.js";
@@ -28,21 +29,8 @@ const server = new McpServer({
   version
 });
 
-// Read-only mode: skip write tools when GTM_READ_ONLY is set
 const readOnly = process.env.GTM_READ_ONLY !== undefined;
-const writeToolPrefixes = [
-  "gtm_create_",
-  "gtm_update_",
-  "gtm_delete_",
-  "gtm_move_",
-  "gtm_export_"
-];
 
-function isWriteTool(name: string): boolean {
-  return writeToolPrefixes.some((prefix) => name.startsWith(prefix));
-}
-
-// Register all tool groups
 const allTools = [
   ...registerContainerTools(store),
   ...registerTagTools(store),
@@ -57,16 +45,17 @@ const allTools = [
   ...registerUndoTools(store)
 ];
 
-const toolsToRegister = readOnly
-  ? allTools.filter((t) => !isWriteTool(t.name))
-  : allTools;
+for (const tool of allTools) {
+  const { annotations, availableInReadOnly } = getToolCapability(tool.name);
+  if (readOnly && !availableInReadOnly) continue;
 
-// Register each tool with the MCP server
-for (const tool of toolsToRegister) {
-  server.tool(
+  server.registerTool(
     tool.name,
-    tool.description,
-    tool.parameters.shape,
+    {
+      description: tool.description,
+      inputSchema: tool.parameters.shape,
+      annotations
+    },
     async (params: Record<string, unknown>) => {
       try {
         return await tool.handler(params as never);

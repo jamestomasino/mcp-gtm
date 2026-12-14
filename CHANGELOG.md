@@ -14,6 +14,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.12.0] - 2026-12-14
+
+### Added
+- MCP tools declare their capabilities and mirror existing JSON text results into structured results.
+
+### Fixed
+- Read-only mode excludes editing, export, undo, and redo. Loading remains available to select the current container.
+- The packed-executable test checks tool discovery and rejected writes in both modes.
+
+---
+
 ## [0.11.1] - 2026-12-14
 
 ### Fixed

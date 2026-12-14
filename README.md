@@ -158,7 +158,7 @@ Pre-built prompt templates for common workflows:
 | Environment Variable | Description |
 |---|---|
 | `GTM_CONTAINER_FILE` | Path to a GTM export JSON file. Auto-loaded on startup. |
-| `GTM_READ_ONLY` | Set to any value to disable all write tools (create, update, delete, move, export). Only read and analysis tools will be available. |
+| `GTM_READ_ONLY` | Set to any value to disable edits, export, undo, and redo. Container loading and inspection remain available. |
 
 ## Development
 

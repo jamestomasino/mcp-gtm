@@ -1,3 +1,5 @@
+import { textResult } from "./response.js";
+
 /**
  * Error categories for structured error responses.
  * Allow LLM clients to distinguish error types programmatically.
@@ -106,18 +108,10 @@ export function categorizeError(error: unknown): {
 /**
  * Format a structured error response for MCP tool results.
  */
-export function formatError(error: unknown): {
-  content: Array<{ type: "text"; text: string }>;
-  isError: true;
-} {
+export function formatError(error: unknown) {
   const { category, message } = categorizeError(error);
   return {
-    content: [
-      {
-        type: "text" as const,
-        text: JSON.stringify({ error: true, category, message }, null, 2)
-      }
-    ],
-    isError: true
+    ...textResult({ error: true, category, message }),
+    isError: true as const
   };
 }

@@ -1,16 +1,11 @@
-/**
- * Helper to create a standard MCP tool text response.
- * Wraps data in the MCP response envelope and pretty-prints JSON.
- */
-export function textResult(data: unknown): {
+/** Format the same data for clients that consume MCP structured or text results. */
+export function textResult(data: object): {
   content: Array<{ type: "text"; text: string }>;
+  structuredContent: Record<string, unknown>;
 } {
+  const text = JSON.stringify(data, null, 2);
   return {
-    content: [
-      {
-        type: "text" as const,
-        text: JSON.stringify(data, null, 2)
-      }
-    ]
+    content: [{ type: "text", text }],
+    structuredContent: JSON.parse(text) as Record<string, unknown>
   };
 }
