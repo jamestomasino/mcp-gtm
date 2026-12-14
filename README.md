@@ -94,10 +94,10 @@ Or configure in your MCP client:
 | `gtm_analyze_consent_setup` | Consent analysis aware of Google built-in checks, explicit checks, and GTM built-in triggers |
 | `gtm_get_tag_lifecycle` | Per-tag lifecycle phase, consent relationships, issues |
 
-### Server-Side GTM
+### Zones, Server-Side GTM, and Templates
 | Tool | Description |
 |------|-------------|
-| `gtm_list_zones` | List all zones |
+| `gtm_list_zones` | List GTM 360 linked-container zones |
 | `gtm_get_zone` | Get zone details |
 | `gtm_list_clients` | List all clients |
 | `gtm_get_client` | Get client details |

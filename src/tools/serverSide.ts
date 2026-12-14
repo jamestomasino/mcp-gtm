@@ -2,13 +2,13 @@ import { z } from "zod";
 import type { ContainerStore } from "../store.js";
 import { textResult } from "../utils/response.js";
 
-/** Server-side GTM tools (zones, clients, transformations, custom templates) */
+/** GTM zones, server-side clients and transformations, and custom templates. */
 export function registerServerSideTools(store: ContainerStore) {
   return [
     {
       name: "gtm_list_zones",
       description:
-        "List all zones in the container (server-side GTM). Requires a loaded container.",
+        "List linked-container zones in a GTM 360 export. Requires a loaded container.",
       parameters: z.object({}),
       handler: async () => {
         const zones = store.zones.map((zone) => ({
@@ -23,7 +23,7 @@ export function registerServerSideTools(store: ContainerStore) {
     {
       name: "gtm_get_zone",
       description:
-        "Get zone details by zone_id or name (server-side GTM). Requires a loaded container.",
+        "Get GTM 360 linked-container zone details by zone ID or name.",
       parameters: z.object({
         zone_id: z.string().optional().describe("Zone ID to look up"),
         name: z

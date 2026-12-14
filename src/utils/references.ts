@@ -141,6 +141,16 @@ function referencesFrom(from: Entity): Reference[] {
 
   const { data } = from;
   add("folder", "id", data.parentFolderId, "parentFolderId");
+  if (from.kind === "zone") {
+    const ids = (
+      data.boundary as { customEvaluationTriggerId?: unknown[] } | undefined
+    )?.customEvaluationTriggerId;
+    if (Array.isArray(ids)) {
+      ids.forEach((id) =>
+        add("trigger", "id", id, "boundary.customEvaluationTriggerId")
+      );
+    }
+  }
   for (const field of [
     "firingTriggerId",
     "blockingTriggerId",

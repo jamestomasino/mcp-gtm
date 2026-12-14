@@ -19,6 +19,19 @@ describe("Server-side GTM tools", () => {
   });
 
   describe("gtm_list_zones", () => {
+    it("loads linked-container zones with native fields and no type", async () => {
+      store.load(join(FIXTURES_DIR, "gtm-360-zone.json"));
+      const details = await tools.find((tool) => tool.name === "gtm_get_zone")!.handler({ zone_id: "1" });
+      const zone = details.structuredContent;
+      expect(zone).toMatchObject({
+        childContainer: [{ publicId: "GTM-TEST001" }],
+        boundary: { customEvaluationTriggerId: ["2147479553"] },
+        typeRestriction: { enable: true, whitelistedTypeId: ["gaawe"] }
+      });
+      expect(zone).not.toHaveProperty("type");
+      expect(store.validate()).toEqual([]);
+    });
+
     it("should return zones (empty for web container)", async () => {
       const result = await tools.find((t) => t.name === "gtm_list_zones")!.handler({});
       const text = JSON.parse(result.content[0].text);
@@ -39,6 +52,21 @@ describe("Server-side GTM tools", () => {
   });
 
   describe("gtm_list_transformations", () => {
+    it("reads nonempty server clients and transformations", async () => {
+      store.load(join(FIXTURES_DIR, "server-format.json"));
+      const clients = await tools.find((tool) => tool.name === "gtm_list_clients")!.handler({});
+      const transformations = await tools.find((tool) => tool.name === "gtm_get_transformation")!.handler({ transformation_id: "2" });
+      expect(clients.structuredContent).toMatchObject({
+        total_count: 1,
+        clients: [{ client_id: "1", name: "Example client" }]
+      });
+      expect(transformations.structuredContent).toMatchObject({
+        name: "Example transformation",
+        priority: 5,
+        parameter: [{ key: "eventParameter", value: "test_parameter" }]
+      });
+    });
+
     it("should return transformations (empty for web container)", async () => {
       const result = await tools.find((t) => t.name === "gtm_list_transformations")!.handler({});
       const text = JSON.parse(result.content[0].text);

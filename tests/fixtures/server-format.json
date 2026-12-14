@@ -1,0 +1,22 @@
+{
+  "exportFormatVersion": 2,
+  "containerVersion": {
+    "accountId": "100",
+    "containerId": "201",
+    "container": { "name": "Synthetic server container", "usageContext": ["SERVER"] },
+    "client": [{
+      "clientId": "1",
+      "name": "Example client",
+      "type": "fixture_client",
+      "priority": 10,
+      "parameter": [{ "key": "path", "type": "template", "value": "/collect" }]
+    }],
+    "transformation": [{
+      "transformationId": "2",
+      "name": "Example transformation",
+      "type": "fixture_transformation",
+      "priority": 5,
+      "parameter": [{ "key": "eventParameter", "type": "template", "value": "test_parameter" }]
+    }]
+  }
+}

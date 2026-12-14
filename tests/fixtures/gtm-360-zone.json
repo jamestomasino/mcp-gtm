@@ -1,0 +1,24 @@
+{
+  "exportFormatVersion": 2,
+  "containerVersion": {
+    "accountId": "100",
+    "containerId": "200",
+    "container": { "name": "Synthetic GTM 360 web", "usageContext": ["WEB"] },
+    "zone": [{
+      "zoneId": "1",
+      "name": "Checkout integration",
+      "childContainer": [{ "publicId": "GTM-TEST001", "nickname": "Checkout" }],
+      "boundary": {
+        "customEvaluationTriggerId": ["2147479553"],
+        "condition": [{
+          "type": "contains",
+          "parameter": [
+            { "type": "template", "key": "arg0", "value": "{{Page Path}}" },
+            { "type": "template", "key": "arg1", "value": "/checkout" }
+          ]
+        }]
+      },
+      "typeRestriction": { "enable": true, "whitelistedTypeId": ["gaawe"] }
+    }]
+  }
+}

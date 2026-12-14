@@ -1,15 +1,40 @@
 import { z } from "zod";
+import { ConditionListSchema } from "./condition.js";
 import { ParameterListSchema } from "./parameter.js";
 
 /**
- * ZoneSchema — represents a GTM server-side container zone.
+ * ZoneSchema — represents a GTM 360 linked-container zone.
  */
 export const ZoneSchema = z
   .object({
     zoneId: z.string(),
     fingerprint: z.string().optional(),
     name: z.string(),
-    type: z.string(), // web_container, web_app, android_app, etc.
+    type: z.string().optional(),
+    childContainer: z
+      .array(
+        z
+          .object({
+            publicId: z.string(),
+            nickname: z.string().optional()
+          })
+          .passthrough()
+      )
+      .optional(),
+    boundary: z
+      .object({
+        condition: ConditionListSchema,
+        customEvaluationTriggerId: z.array(z.string()).optional()
+      })
+      .passthrough()
+      .optional(),
+    typeRestriction: z
+      .object({
+        enable: z.boolean().optional(),
+        whitelistedTypeId: z.array(z.string()).optional()
+      })
+      .passthrough()
+      .optional(),
     parameter: ParameterListSchema.optional().default([]),
     parentFolderId: z.string().optional(),
     notes: z.string().optional(),

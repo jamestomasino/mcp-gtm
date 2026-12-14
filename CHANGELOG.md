@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.12.1] - 2026-12-14
+
+### Fixed
+- Accept GTM 360 linked-container zones that omit the legacy type field. Inspect zone boundaries, child containers, type restrictions, and evaluation-trigger references.
+- Exercise nonempty server client and transformation records in automated tests.
+
+---
+
 ## [0.12.0] - 2026-12-14
 
 ### Added
