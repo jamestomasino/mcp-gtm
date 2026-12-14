@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ConditionListSchema } from "./condition";
-import { ParameterListSchema } from "./parameter";
+import { ConditionListSchema } from "./condition.js";
+import { ParameterListSchema } from "./parameter.js";
 
 /**
  * TriggerSchema — represents a GTM trigger.

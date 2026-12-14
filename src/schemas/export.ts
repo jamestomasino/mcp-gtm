@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ContainerSchema } from "./container";
+import { ContainerSchema } from "./container.js";
 
 /**
  * ContainerVersionSchema — wraps a container with account/container metadata.

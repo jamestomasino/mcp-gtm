@@ -1,8 +1,8 @@
 import { z } from "zod";
-import type { Variable } from "../schemas/variable";
-import type { ContainerStore } from "../store";
-import { textResult } from "../utils/response";
-import { getVariableTypeName } from "../utils/typeCodes";
+import type { Variable } from "../schemas/variable.js";
+import type { ContainerStore } from "../store.js";
+import { textResult } from "../utils/response.js";
+import { getVariableTypeName } from "../utils/typeCodes.js";
 
 /** Variable tools (CRUD + built-in) */
 export function registerVariableTools(store: ContainerStore) {

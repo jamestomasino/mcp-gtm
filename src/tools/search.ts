@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { ContainerStore } from "../store";
-import { ContainerNotLoadedError } from "../utils/errors";
-import { textResult } from "../utils/response";
+import type { ContainerStore } from "../store.js";
+import { ContainerNotLoadedError } from "../utils/errors.js";
+import { textResult } from "../utils/response.js";
 import {
   getTagTypeName,
   getTriggerTypeName,
   getVariableTypeName
-} from "../utils/typeCodes";
+} from "../utils/typeCodes.js";
 
 export function registerSearchTools(store: ContainerStore) {
   return [

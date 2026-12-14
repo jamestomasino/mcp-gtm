@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { ContainerStore } from "../store";
-import { textResult } from "../utils/response";
+import type { ContainerStore } from "../store.js";
+import { textResult } from "../utils/response.js";
 
 /** Server-side GTM tools (zones, clients, transformations, custom templates) */
 export function registerServerSideTools(store: ContainerStore) {

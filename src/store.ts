@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { GtmExportSchema } from "./schemas/export";
+import { GtmExportSchema } from "./schemas/export.js";
 import type {
   BuiltInVariable,
   Client,
@@ -11,11 +11,11 @@ import type {
   Trigger,
   Variable,
   Zone
-} from "./schemas/index";
-import { TagSchema } from "./schemas/tag";
-import { TriggerSchema } from "./schemas/trigger";
-import { VariableSchema } from "./schemas/variable";
-import { nextId } from "./utils/entity";
+} from "./schemas/index.js";
+import { TagSchema } from "./schemas/tag.js";
+import { TriggerSchema } from "./schemas/trigger.js";
+import { VariableSchema } from "./schemas/variable.js";
+import { nextId } from "./utils/entity.js";
 
 /**
  * ContainerStore — in-memory state for a loaded GTM container.

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { ContainerStore } from "../store";
-import { textResult } from "../utils/response";
+import type { ContainerStore } from "../store.js";
+import { textResult } from "../utils/response.js";
 
 /** Folder tools (CRUD) */
 export function registerFolderTools(store: ContainerStore) {

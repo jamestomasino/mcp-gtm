@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { Tag } from "../schemas/tag";
-import type { ContainerStore } from "../store";
-import { resolveFolderName, resolveTriggerNames } from "../utils/entity";
-import { textResult } from "../utils/response";
-import { getTagTypeName } from "../utils/typeCodes";
+import type { Tag } from "../schemas/tag.js";
+import type { ContainerStore } from "../store.js";
+import { resolveFolderName, resolveTriggerNames } from "../utils/entity.js";
+import { textResult } from "../utils/response.js";
+import { getTagTypeName } from "../utils/typeCodes.js";
 
 /** Tag tools (CRUD + search) */
 export function registerTagTools(store: ContainerStore) {

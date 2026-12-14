@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { GtmExportSchema } from "../schemas/export";
-import type { ContainerStore } from "../store";
-import { textResult } from "../utils/response";
+import { GtmExportSchema } from "../schemas/export.js";
+import type { ContainerStore } from "../store.js";
+import { textResult } from "../utils/response.js";
 
 /** Export and diff tools */
 export function registerExportTools(store: ContainerStore) {

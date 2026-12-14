@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.9.1] - 2026-12-14
+
+### Fixed
+- The npm executable starts under Node.js and reports the package version during MCP initialization.
+- CI installs and tests the packed executable over stdio. The publish workflow publishes that verified tarball.
+
+---
+
 ## [0.9.0] - 2026-08-14
 
 ### Added

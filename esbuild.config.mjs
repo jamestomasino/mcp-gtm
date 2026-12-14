@@ -6,13 +6,13 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
  * esbuild bundler for mcp-gtm.
- * Produces a single self-contained dist/index.js that works with `node dist/index.js`.
+ * Bundles application code into dist/index.js using installed dependencies.
  */
 await build({
   entryPoints: ["src/index.ts"],
   bundle: true,
   platform: "node",
-  target: "node18",
+  target: "node20",
   format: "esm",
   outdir: "dist",
   sourcemap: true,

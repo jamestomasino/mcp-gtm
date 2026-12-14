@@ -1,10 +1,14 @@
 import { z } from "zod";
-import { CustomTemplateSchema } from "./customTemplate";
-import { FolderSchema } from "./folder";
-import { ClientSchema, TransformationSchema, ZoneSchema } from "./serverSide";
-import { TagSchema } from "./tag";
-import { TriggerSchema } from "./trigger";
-import { BuiltInVariableSchema, VariableSchema } from "./variable";
+import { CustomTemplateSchema } from "./customTemplate.js";
+import { FolderSchema } from "./folder.js";
+import {
+  ClientSchema,
+  TransformationSchema,
+  ZoneSchema
+} from "./serverSide.js";
+import { TagSchema } from "./tag.js";
+import { TriggerSchema } from "./trigger.js";
+import { BuiltInVariableSchema, VariableSchema } from "./variable.js";
 
 /**
  * ContainerSchema — represents the container inside a container version.

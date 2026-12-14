@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { ContainerStore } from "../store";
-import { textResult } from "../utils/response";
-import { getUsageContextNames } from "../utils/typeCodes";
+import type { ContainerStore } from "../store.js";
+import { textResult } from "../utils/response.js";
+import { getUsageContextNames } from "../utils/typeCodes.js";
 
 /** Container-level read-only tools */
 export function registerContainerTools(store: ContainerStore) {

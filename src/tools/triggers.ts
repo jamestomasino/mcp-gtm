@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { Trigger } from "../schemas/trigger";
-import type { ContainerStore } from "../store";
-import { resolveFolderName } from "../utils/entity";
-import { textResult } from "../utils/response";
-import { getTriggerTypeName } from "../utils/typeCodes";
+import type { Trigger } from "../schemas/trigger.js";
+import type { ContainerStore } from "../store.js";
+import { resolveFolderName } from "../utils/entity.js";
+import { textResult } from "../utils/response.js";
+import { getTriggerTypeName } from "../utils/typeCodes.js";
 
 /** Trigger tools (CRUD) */
 export function registerTriggerTools(store: ContainerStore) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ParameterListSchema } from "./parameter";
+import { ParameterListSchema } from "./parameter.js";
 
 /**
  * VariableSchema — represents a user-defined GTM variable.

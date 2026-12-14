@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { ContainerStore } from "../store";
-import { ContainerNotLoadedError } from "../utils/errors";
-import { textResult } from "../utils/response";
+import type { ContainerStore } from "../store.js";
+import { ContainerNotLoadedError } from "../utils/errors.js";
+import { textResult } from "../utils/response.js";
 
 export function registerUndoTools(store: ContainerStore) {
   return [

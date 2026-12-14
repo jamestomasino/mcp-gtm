@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { ContainerStore } from "../store";
-import { resolveTriggerNames } from "../utils/entity";
-import { textResult } from "../utils/response";
+import type { ContainerStore } from "../store.js";
+import { resolveTriggerNames } from "../utils/entity.js";
+import { textResult } from "../utils/response.js";
 import {
   getTagTypeName,
   getTriggerTypeName,
   getVariableTypeName
-} from "../utils/typeCodes";
+} from "../utils/typeCodes.js";
 
 /**
  * Extract all {{variable}} references from a parameter list.

@@ -1,27 +1,31 @@
 #!/usr/bin/env node
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio";
+import { readFileSync } from "node:fs";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { ContainerStore } from "./store";
-import { registerAnalysisTools } from "./tools/analysis";
-import { registerContainerTools } from "./tools/container";
-import { registerExportTools } from "./tools/export";
-import { registerFolderTools } from "./tools/folders";
-import { registerLifecycleTools } from "./tools/lifecycle";
-import { registerSearchTools } from "./tools/search";
-import { registerServerSideTools } from "./tools/serverSide";
-import { registerTagTools } from "./tools/tags";
-import { registerTriggerTools } from "./tools/triggers";
-import { registerUndoTools } from "./tools/undo";
-import { registerVariableTools } from "./tools/variables";
-import { formatError } from "./utils/errors";
+import { ContainerStore } from "./store.js";
+import { registerAnalysisTools } from "./tools/analysis.js";
+import { registerContainerTools } from "./tools/container.js";
+import { registerExportTools } from "./tools/export.js";
+import { registerFolderTools } from "./tools/folders.js";
+import { registerLifecycleTools } from "./tools/lifecycle.js";
+import { registerSearchTools } from "./tools/search.js";
+import { registerServerSideTools } from "./tools/serverSide.js";
+import { registerTagTools } from "./tools/tags.js";
+import { registerTriggerTools } from "./tools/triggers.js";
+import { registerUndoTools } from "./tools/undo.js";
+import { registerVariableTools } from "./tools/variables.js";
+import { formatError } from "./utils/errors.js";
 
 const store = new ContainerStore();
+const { version } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf-8")
+) as { version: string };
 
 const server = new McpServer({
   name: "mcp-gtm",
-  version: "0.1.0"
+  version
 });
 
 // Read-only mode: skip write tools when GTM_READ_ONLY is set

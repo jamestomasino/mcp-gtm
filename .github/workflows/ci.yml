@@ -35,3 +35,6 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      - name: Test packed executable
+        run: npm pack && npm run test:package
