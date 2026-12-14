@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.11.1] - 2026-12-14
+
+### Fixed
+- Update the MCP SDK, Zod, and transitive production dependencies to address published advisories.
+- Require a clean high-severity production dependency audit in CI and before publishing. Check Node.js 26 alongside the existing runtime matrix.
+
+---
+
 ## [0.11.0] - 2026-12-14
 
 ### Added

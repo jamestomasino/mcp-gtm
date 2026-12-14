@@ -41,6 +41,35 @@ try {
   const listed = await client.callTool({ name: "gtm_list_tags", arguments: {} });
   assert.equal(listed.isError, undefined);
   assert.ok(JSON.parse(listed.content[0].text).total_count > 0);
+
+  const createTag = tools.find((tool) => tool.name === "gtm_create_tag");
+  assert.ok(createTag?.inputSchema.properties.parameters);
+  const parameterSchema = JSON.stringify(createTag.inputSchema);
+  assert.match(parameterSchema, /"list"/);
+  assert.match(parameterSchema, /"map"/);
+  assert.match(parameterSchema, /"\$ref"/);
+
+  const parameters = [{
+    key: "settings",
+    type: "LIST",
+    list: [{ type: "MAP", map: [{ key: "mode", value: "example" }] }]
+  }];
+  const created = await client.callTool({
+    name: "gtm_create_tag",
+    arguments: { name: "Packed schema smoke test", type: "html", parameters }
+  });
+  assert.equal(created.isError, undefined);
+  assert.deepEqual(JSON.parse(created.content[0].text).tag.parameter, parameters);
+
+  const invalid = await client.callTool({
+    name: "gtm_create_tag",
+    arguments: {
+      name: "Missing map key",
+      type: "html",
+      parameters: [{ key: "settings", type: "MAP", map: [{ value: "example" }] }]
+    }
+  });
+  assert.equal(invalid.isError, true);
 } finally {
   await client.close();
   rmSync(installDir, { recursive: true, force: true });

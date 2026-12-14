@@ -162,7 +162,7 @@ export class ContainerStore {
     };
     const result = TagSchema.safeParse(newTag);
     if (!result.success) {
-      const errors = result.error.errors
+      const errors = result.error.issues
         .map((e) => `${e.path.join(".")}: ${e.message}`)
         .join("; ");
       throw new Error(`Invalid tag: ${errors}`);
@@ -194,7 +194,7 @@ export class ContainerStore {
     const newTrigger: Trigger = { ...trigger, triggerId: newId } as Trigger;
     const result = TriggerSchema.safeParse(newTrigger);
     if (!result.success) {
-      const errors = result.error.errors
+      const errors = result.error.issues
         .map((e) => `${e.path.join(".")}: ${e.message}`)
         .join("; ");
       throw new Error(`Invalid trigger: ${errors}`);
@@ -226,7 +226,7 @@ export class ContainerStore {
     } as Variable;
     const result = VariableSchema.safeParse(newVariable);
     if (!result.success) {
-      const errors = result.error.errors
+      const errors = result.error.issues
         .map((e) => `${e.path.join(".")}: ${e.message}`)
         .join("; ");
       throw new Error(`Invalid variable: ${errors}`);
@@ -261,7 +261,7 @@ export class ContainerStore {
     }
     const result = TagSchema.safeParse(updated);
     if (!result.success) {
-      const errors = result.error.errors
+      const errors = result.error.issues
         .map((e) => `${e.path.join(".")}: ${e.message}`)
         .join("; ");
       throw new Error(`Invalid tag: ${errors}`);
@@ -292,7 +292,7 @@ export class ContainerStore {
     };
     const result = TriggerSchema.safeParse(updated);
     if (!result.success) {
-      const errors = result.error.errors
+      const errors = result.error.issues
         .map((e) => `${e.path.join(".")}: ${e.message}`)
         .join("; ");
       throw new Error(`Invalid trigger: ${errors}`);
@@ -320,7 +320,7 @@ export class ContainerStore {
     };
     const result = VariableSchema.safeParse(updated);
     if (!result.success) {
-      const errors = result.error.errors
+      const errors = result.error.issues
         .map((e) => `${e.path.join(".")}: ${e.message}`)
         .join("; ");
       throw new Error(`Invalid variable: ${errors}`);
@@ -393,7 +393,7 @@ export class ContainerStore {
   validate(): string[] {
     const result = GtmExportSchema.safeParse(this.data);
     if (result.success) return [];
-    return result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`);
+    return result.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`);
   }
 
   /** Create a folder */
