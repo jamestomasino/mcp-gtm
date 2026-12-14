@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import type { ContainerVersion } from "../schemas/export.js";
 
 const collections = {
@@ -13,6 +14,50 @@ const collections = {
   custom_templates: { key: "customTemplate", id: "templateId" },
   gtag_configs: { key: "gtagConfig", id: "gtagConfigId", crossKey: "type" }
 } as const;
+
+const EntitySummarySchema = z.object({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  index: z.number().int().nonnegative().optional()
+});
+const DiffCollectionSchema = z.object({
+  count_a: z.number().int().nonnegative(),
+  count_b: z.number().int().nonnegative(),
+  added: z.array(EntitySummarySchema),
+  removed: z.array(EntitySummarySchema),
+  modified: z.array(
+    EntitySummarySchema.extend({
+      before: EntitySummarySchema,
+      changes: z.array(
+        z.object({
+          path: z.string(),
+          kind: z.enum(["added", "removed", "modified"])
+        })
+      ),
+      changes_truncated: z.boolean()
+    })
+  ),
+  ambiguous: z.array(
+    z.object({
+      key: z.string().nullable(),
+      before: z.array(EntitySummarySchema),
+      after: z.array(EntitySummarySchema)
+    })
+  ),
+  potential_merge_conflicts: z.array(
+    z.object({
+      before: EntitySummarySchema,
+      after: EntitySummarySchema
+    })
+  )
+});
+
+export const ContainerDiffResultSchema = z.object({
+  same_container: z.boolean(),
+  ...Object.fromEntries(
+    Object.keys(collections).map((key) => [key, DiffCollectionSchema])
+  )
+});
 
 const metadataFields = new Set([
   "accountId",

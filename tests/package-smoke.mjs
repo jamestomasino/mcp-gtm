@@ -87,6 +87,21 @@ try {
 
   await checkSession({}, async (client) => {
     writableTools = (await client.listTools()).tools;
+    for (const name of ["gtm_validate_container", "gtm_check_delete", "gtm_diff_containers"]) {
+      assert.equal(writableTools.find((tool) => tool.name === name)?.outputSchema?.type, "object");
+    }
+    const review = await client.callTool({
+      name: "gtm_check_delete",
+      arguments: { kind: "trigger", id: "1" }
+    });
+    assert.equal(review.isError, undefined);
+    assert.ok(review.structuredContent.inbound_references.length > 0);
+    const diff = await client.callTool({
+      name: "gtm_diff_containers",
+      arguments: { file_a: fixture, file_b: fixture }
+    });
+    assert.equal(diff.isError, undefined);
+    assert.deepEqual(diff.structuredContent.tags.modified, []);
     const annotations = (name) =>
       writableTools.find((tool) => tool.name === name)?.annotations;
     assert.equal(annotations("gtm_list_tags")?.readOnlyHint, true);
@@ -194,6 +209,11 @@ try {
       arguments: {}
     });
     assert.deepEqual(after.structuredContent, before.structuredContent);
+  }, { pin: "2026-07-28" });
+  await checkSession({ GTM_MAX_TOOL_RESULT_BYTES: "200" }, async (client) => {
+    const result = await client.callTool({ name: "gtm_list_tags", arguments: {} });
+    assert.equal(result.isError, true);
+    assert.match(result.structuredContent.message, /GTM_MAX_TOOL_RESULT_BYTES/);
   }, { pin: "2026-07-28" });
 } finally {
   rmSync(installDir, { recursive: true, force: true });

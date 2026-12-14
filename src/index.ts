@@ -18,7 +18,7 @@ import { registerTagTools } from "./tools/tags.js";
 import { registerTriggerTools } from "./tools/triggers.js";
 import { registerUndoTools } from "./tools/undo.js";
 import { registerVariableTools } from "./tools/variables.js";
-import { formatError } from "./utils/errors.js";
+import { formatError, ValidationError } from "./utils/errors.js";
 
 const { version } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -32,6 +32,15 @@ function buildServer(): McpServer {
   });
 
   const readOnly = process.env.GTM_READ_ONLY !== undefined;
+  const configuredLimit = process.env.GTM_MAX_TOOL_RESULT_BYTES;
+  const toolResultLimit =
+    configuredLimit === undefined ? undefined : Number(configuredLimit);
+  if (
+    toolResultLimit !== undefined &&
+    (!Number.isSafeInteger(toolResultLimit) || toolResultLimit < 1)
+  ) {
+    throw new Error("GTM_MAX_TOOL_RESULT_BYTES must be a positive integer.");
+  }
 
   const allTools = [
     ...registerContainerTools(store),
@@ -56,11 +65,24 @@ function buildServer(): McpServer {
       {
         description: tool.description,
         inputSchema: tool.parameters,
+        outputSchema: "outputSchema" in tool ? tool.outputSchema : undefined,
         annotations
       },
       async (params: Record<string, unknown>) => {
         try {
-          return await tool.handler(params as never);
+          const result = await tool.handler(params as never);
+          if (
+            toolResultLimit !== undefined &&
+            annotations.readOnlyHint &&
+            result.content.some(
+              ({ text }) => Buffer.byteLength(text) > toolResultLimit
+            )
+          ) {
+            throw new ValidationError(
+              "Tool result exceeds GTM_MAX_TOOL_RESULT_BYTES. Narrow the query, load a smaller export, or raise the configured limit."
+            );
+          }
+          return result;
         } catch (error) {
           return formatError(error);
         }

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { ContainerStore } from "../store.js";
-import { diffContainerVersions } from "../utils/containerDiff.js";
+import {
+  ContainerDiffResultSchema,
+  diffContainerVersions
+} from "../utils/containerDiff.js";
 import { textResult } from "../utils/response.js";
 
 /** Export and diff tools */
@@ -46,6 +49,7 @@ export function registerExportTools(store: ContainerStore) {
           .string()
           .describe("Path to the second GTM container JSON file")
       }),
+      outputSchema: ContainerDiffResultSchema,
       handler: async ({
         file_a,
         file_b

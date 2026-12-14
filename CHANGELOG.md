@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.1.0] - 2026-12-14
+
+### Added
+- Declare MCP output schemas for diff, validation, and deletion review results.
+- Set `GTM_MAX_TOOL_RESULT_BYTES` to cap read-only tool results.
+
+---
+
 ## [1.0.0] - 2026-12-14
 
 ### Changed

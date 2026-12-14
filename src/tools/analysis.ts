@@ -14,6 +14,8 @@ import {
   getVariableTypeName
 } from "../utils/typeCodes.js";
 
+const EditableEntitySchema = z.enum(["tag", "trigger", "variable", "folder"]);
+
 /** Analysis tools: dependencies, unused entities, orphaned triggers, validation */
 export function registerAnalysisTools(store: ContainerStore) {
   return [
@@ -75,8 +77,23 @@ export function registerAnalysisTools(store: ContainerStore) {
       description:
         "Preview references that may break if an entity is deleted. Uses the loaded export and does not edit it.",
       parameters: z.object({
-        kind: z.enum(["tag", "trigger", "variable", "folder"]),
+        kind: EditableEntitySchema,
         id: z.string()
+      }),
+      outputSchema: z.object({
+        kind: EditableEntitySchema,
+        id: z.string(),
+        name: z.string(),
+        reference_coverage: z.literal("loaded_export_only"),
+        inbound_references: z.array(
+          z.object({
+            kind: z.string(),
+            id: z.string(),
+            name: z.string(),
+            field: z.string(),
+            weak: z.boolean()
+          })
+        )
       }),
       handler: async ({ kind, id }: { kind: EditableEntity; id: string }) => {
         const { entity, inbound } = findInboundReferences(
@@ -217,6 +234,14 @@ export function registerAnalysisTools(store: ContainerStore) {
       description:
         "Check the loaded export's structure and known GTM references. Reports unresolved variable names separately because exports can be partial.",
       parameters: z.object({}),
+      outputSchema: z.object({
+        valid: z.boolean(),
+        issue_count: z.number().int().nonnegative(),
+        issues: z.array(z.string()),
+        structural_valid: z.boolean(),
+        reference_coverage: z.literal("loaded_export_only"),
+        unresolved_variables: z.array(z.string())
+      }),
       handler: async () => {
         const structuralIssues = store.validate();
         const graph = inspectReferences(store.data.containerVersion.container);
