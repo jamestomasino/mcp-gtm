@@ -1,6 +1,8 @@
 import type { Container } from "../schemas/container.js";
+import { EntityNotFoundError, ValidationError } from "./errors.js";
 
 type EntityKind = "tag" | "trigger" | "variable" | "folder" | "builtInVariable";
+export type EditableEntity = Exclude<EntityKind, "builtInVariable">;
 type Entity = {
   kind: string;
   id: string;
@@ -265,4 +267,47 @@ export function inspectReferences(container: Container) {
     unresolvedVariables: [...unresolvedVariables],
     resolve
   };
+}
+
+export function findInboundReferences(
+  container: Container,
+  kind: EditableEntity,
+  id: string
+) {
+  const graph = inspectReferences(container);
+  const matches = graph.entities.filter(
+    (entry) => entry.kind === kind && entry.id === id
+  );
+  if (matches.length === 0) {
+    const label = kind[0].toUpperCase() + kind.slice(1);
+    throw new EntityNotFoundError(`${label} not found: ${id}`);
+  }
+  if (matches.length > 1)
+    throw new ValidationError(`Duplicate ${kind} ID: ${id}`);
+  const [entity] = matches;
+  const inbound = graph.references.filter(
+    (edge) =>
+      edge.from !== entity &&
+      edge.to === kind &&
+      edge.target === entity[edge.by]
+  );
+  return { entity, inbound };
+}
+
+export function checkReferenceImpact(
+  container: Container,
+  kind: EditableEntity,
+  id: string,
+  allowReferenced: boolean,
+  newName?: string
+): void {
+  const { entity, inbound } = findInboundReferences(container, kind, id);
+  if (allowReferenced || newName === entity.name) return;
+  const affected = inbound.filter(
+    (edge) => !edge.weak && (newName === undefined || edge.by === "name")
+  );
+  if (affected.length === 0) return;
+  throw new ValidationError(
+    `${kind} "${entity.name}" has ${affected.length} incoming reference(s) in this export. Check gtm_check_delete or set allow_referenced to true.`
+  );
 }

@@ -33,7 +33,7 @@ export function resolveTriggerNames(
 export function nextId(ids: string[]): string {
   const maxId = ids.reduce((max, id) => {
     const num = Number(id);
-    return num > max ? num : max;
+    return Number.isNaN(num) ? max : Math.max(num, max);
   }, 0);
   return String(maxId + 1);
 }

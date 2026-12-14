@@ -14,6 +14,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.0] - 2026-12-14
+
+### Changed
+- Firing analysis returns event-specific priority groups and explicit setup and teardown relationships. Consult the event groups instead of a global list of tags. Observed firing still requires runtime verification.
+- Deleting a referenced entity or renaming a referenced tag or variable requires `allow_referenced: true`. Replacing an existing export requires `overwrite: true`.
+- Upgraded to the TypeScript SDK v2. The executable supports MCP 2026-07-28 and legacy stdio clients. Calls to unknown tools return a JSON-RPC error.
+- Requires Node.js 22.12 or a more recent supported line. Upgraded the test runner and audit both production and development dependencies.
+
+### Added
+- A verification runbook for GTM-native imports and re-exports, web and server Preview, Consent Mode, and GA4 DebugView.
+
+---
+
 ## [0.13.0] - 2026-12-14
 
 ### Added

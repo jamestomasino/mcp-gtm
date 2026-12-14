@@ -78,6 +78,15 @@ describe("Variable tools", () => {
   });
 
   describe("gtm_update_variable", () => {
+    it("requires an explicit override to rename a referenced variable", async () => {
+      store.updateTag("1", { parameter: [{ key: "url", value: "{{Page URL}}" }] });
+      const tool = tools.find((t) => t.name === "gtm_update_variable")!;
+      await expect(tool.handler({ variable_id: "1", name: "New URL" })).rejects.toThrow("incoming reference");
+      expect(store.variables[0].name).toBe("Page URL");
+      await tool.handler({ variable_id: "1", name: "New URL", allow_referenced: true });
+      expect(store.variables[0].name).toBe("New URL");
+    });
+
     it("should update a variable name", async () => {
       const result = await tools.find((t) => t.name === "gtm_update_variable")!.handler({
         variable_id: "1",

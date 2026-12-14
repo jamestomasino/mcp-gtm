@@ -73,7 +73,7 @@ describe("Folder tools", () => {
 
   describe("gtm_delete_folder", () => {
     it("should delete a folder", async () => {
-      const result = await tools.find((t) => t.name === "gtm_delete_folder")!.handler({ folder_id: "1" });
+      const result = await tools.find((t) => t.name === "gtm_delete_folder")!.handler({ folder_id: "1", allow_referenced: true });
       const text = JSON.parse(result.content[0].text);
       expect(text.status).toBe("deleted");
       expect(store.folders.find((f) => f.folderId === "1")).toBeUndefined();

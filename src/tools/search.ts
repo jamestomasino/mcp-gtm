@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isTagEnabled } from "../schemas/tag.js";
 import type { ContainerStore } from "../store.js";
 import { ContainerNotLoadedError } from "../utils/errors.js";
 import { textResult } from "../utils/response.js";
@@ -70,7 +71,7 @@ export function registerSearchTools(store: ContainerStore) {
                 type: tag.type,
                 type_name: getTagTypeName(tag.type),
                 match_field: nameMatch ? "name" : "notes",
-                enabled: tag.enabled !== false
+                enabled: isTagEnabled(tag)
               });
             }
           }

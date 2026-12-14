@@ -7,6 +7,7 @@ import { ParameterInputListSchema } from "../schemas/parameter.js";
 import type { Trigger } from "../schemas/trigger.js";
 import type { ContainerStore } from "../store.js";
 import { resolveFolderName } from "../utils/entity.js";
+import { checkReferenceImpact } from "../utils/references.js";
 import { textResult } from "../utils/response.js";
 import { getTriggerTypeName } from "../utils/typeCodes.js";
 
@@ -153,9 +154,25 @@ export function registerTriggerTools(store: ContainerStore) {
       name: "gtm_delete_trigger",
       description: "Delete a trigger from the container by trigger_id.",
       parameters: z.object({
-        trigger_id: z.string().describe("Trigger ID to delete")
+        trigger_id: z.string().describe("Trigger ID to delete"),
+        allow_referenced: z
+          .boolean()
+          .optional()
+          .describe("Allow deleting an entity with references")
       }),
-      handler: async ({ trigger_id }: { trigger_id: string }) => {
+      handler: async ({
+        trigger_id,
+        allow_referenced
+      }: {
+        trigger_id: string;
+        allow_referenced?: boolean;
+      }) => {
+        checkReferenceImpact(
+          store.data.containerVersion.container,
+          "trigger",
+          trigger_id,
+          allow_referenced === true
+        );
         const deleted = store.deleteTrigger(trigger_id);
         if (!deleted) throw new Error(`Trigger not found: ${trigger_id}`);
         return textResult({ status: "deleted", trigger_id });

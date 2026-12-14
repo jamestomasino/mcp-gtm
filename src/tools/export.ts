@@ -13,10 +13,20 @@ export function registerExportTools(store: ContainerStore) {
       parameters: z.object({
         file_path: z
           .string()
-          .describe("Output file path for the exported container JSON")
+          .describe("Output file path for the exported container JSON"),
+        overwrite: z
+          .boolean()
+          .optional()
+          .describe("Allow replacing an existing file")
       }),
-      handler: async ({ file_path }: { file_path: string }) => {
-        store.exportTo(file_path);
+      handler: async ({
+        file_path,
+        overwrite
+      }: {
+        file_path: string;
+        overwrite?: boolean;
+      }) => {
+        store.exportTo(file_path, overwrite);
         return textResult({
           status: "exported",
           file_path,

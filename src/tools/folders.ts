@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Folder } from "../schemas/folder.js";
 import type { ContainerStore } from "../store.js";
+import { checkReferenceImpact } from "../utils/references.js";
 import { textResult } from "../utils/response.js";
 
 /** Folder tools (CRUD) */
@@ -83,9 +84,25 @@ export function registerFolderTools(store: ContainerStore) {
       name: "gtm_delete_folder",
       description: "Delete a folder from the container by folder_id.",
       parameters: z.object({
-        folder_id: z.string().describe("Folder ID to delete")
+        folder_id: z.string().describe("Folder ID to delete"),
+        allow_referenced: z
+          .boolean()
+          .optional()
+          .describe("Allow deleting an entity with references")
       }),
-      handler: async ({ folder_id }: { folder_id: string }) => {
+      handler: async ({
+        folder_id,
+        allow_referenced
+      }: {
+        folder_id: string;
+        allow_referenced?: boolean;
+      }) => {
+        checkReferenceImpact(
+          store.data.containerVersion.container,
+          "folder",
+          folder_id,
+          allow_referenced === true
+        );
         const deleted = store.deleteFolder(folder_id);
         if (!deleted) throw new Error(`Folder not found: ${folder_id}`);
         return textResult({ status: "deleted", folder_id });

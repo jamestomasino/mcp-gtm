@@ -82,8 +82,15 @@ describe("Trigger tools", () => {
   });
 
   describe("gtm_delete_trigger", () => {
+    it("rejects a referenced deletion without adding undo history", async () => {
+      const tool = tools.find((t) => t.name === "gtm_delete_trigger")!;
+      await expect(tool.handler({ trigger_id: "1" })).rejects.toThrow("incoming reference");
+      expect(store.triggers.some((trigger) => trigger.triggerId === "1")).toBe(true);
+      expect(store.undoSteps).toBe(0);
+    });
+
     it("should delete a trigger", async () => {
-      const result = await tools.find((t) => t.name === "gtm_delete_trigger")!.handler({ trigger_id: "1" });
+      const result = await tools.find((t) => t.name === "gtm_delete_trigger")!.handler({ trigger_id: "1", allow_referenced: true });
       const text = JSON.parse(result.content[0].text);
       expect(text.status).toBe("deleted");
       expect(store.triggers.find((t) => t.triggerId === "1")).toBeUndefined();

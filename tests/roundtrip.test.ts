@@ -138,7 +138,8 @@ describe("Round-trip: load → modify → export → reload", () => {
       const store = new ContainerStore();
       store.load(source);
       store.createVariable({ name: "First variable", type: "c" });
-      store.exportTo(source);
+      expect(() => store.exportTo(source)).toThrow("Export destination already exists");
+      store.exportTo(source, true);
       const exported = JSON.parse(readFileSync(source, "utf-8"));
       expect(exported.containerVersion.variable[0].name).toBe("First variable");
       expect(exported.containerVersion.container).toEqual({ name: "Empty" });

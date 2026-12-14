@@ -1,11 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { ContainerStore } from "../../src/store";
 import {
-  getFiringGroup,
   isConsentManagementTag,
   isConsentVariable,
   isLikelyConsentBlockingTrigger,
-  getSequencingDependencies,
   getTagLifecyclePhase,
   analyzeTagFiringOrder,
   analyzeConsentSetup,
@@ -18,76 +16,6 @@ describe("Lifecycle Tools", () => {
 
   beforeEach(() => {
     store = new ContainerStore();
-  });
-
-  describe("getFiringGroup", () => {
-    it("classifies Google tags as group 1", () => {
-      const googleTypes = [
-        "gaawe",
-        "googtag",
-        "ua",
-        "awct",
-        "gf",
-        "dbm",
-        "adm",
-        "dfa",
-        "rem"
-      ];
-      for (const type of googleTypes) {
-        const tag = { tagId: "1", name: "test", type, parameter: [] } as Tag;
-        const result = getFiringGroup(tag);
-        expect(result.priority).toBe(1);
-        expect(result.group).toBe("google");
-      }
-    });
-
-    it("classifies Custom HTML as group 2", () => {
-      const tag = {
-        tagId: "1",
-        name: "test",
-        type: "html",
-        parameter: []
-      } as Tag;
-      const result = getFiringGroup(tag);
-      expect(result.priority).toBe(2);
-      expect(result.group).toBe("custom_html");
-    });
-
-    it("classifies Custom Image as group 3", () => {
-      const tag = {
-        tagId: "1",
-        name: "test",
-        type: "img",
-        parameter: []
-      } as Tag;
-      const result = getFiringGroup(tag);
-      expect(result.priority).toBe(3);
-      expect(result.group).toBe("custom_image");
-    });
-
-    it("classifies Custom Template as group 4", () => {
-      const tag = {
-        tagId: "1",
-        name: "test",
-        type: "cvt_custom",
-        parameter: []
-      } as Tag;
-      const result = getFiringGroup(tag);
-      expect(result.priority).toBe(4);
-      expect(result.group).toBe("custom_template");
-    });
-
-    it("classifies unknown types as custom_template (fallback)", () => {
-      const tag = {
-        tagId: "1",
-        name: "test",
-        type: "unknown_type",
-        parameter: []
-      } as Tag;
-      const result = getFiringGroup(tag);
-      expect(result.priority).toBe(4);
-      expect(result.group).toBe("custom_template");
-    });
   });
 
   describe("isConsentManagementTag", () => {
@@ -165,107 +93,119 @@ describe("Lifecycle Tools", () => {
     });
   });
 
-  describe("getSequencingDependencies", () => {
-    it("extracts tagsToOverride as firesAfter", () => {
-      const tag: Tag = {
-        tagId: "1",
-        name: "test",
-        type: "html",
-        parameter: [
-          { key: "tagsToOverride", value: "2" },
-          { key: "otherKey", value: "otherValue" }
-        ]
-      } as Tag;
-      const deps = getSequencingDependencies(tag);
-      expect(deps.firesAfter).toContain("2");
-      expect(deps.firesBefore).toEqual([]);
-    });
-
-    it("returns empty when no sequencing configured", () => {
-      const tag: Tag = {
-        tagId: "1",
-        name: "test",
-        type: "html",
-        parameter: [{ key: "html", value: "<script></script>" }]
-      } as Tag;
-      const deps = getSequencingDependencies(tag);
-      expect(deps.firesAfter).toEqual([]);
-      expect(deps.firesBefore).toEqual([]);
-    });
-  });
-
   describe("analyzeTagFiringOrder", () => {
     beforeEach(() => {
       store.load("tests/fixtures/consent.json");
     });
 
-    it("returns sorted firing order", () => {
+    it("reports candidate tiers per event without using the tag type or ID", () => {
+      const [consent, google, html, equalPriority, dynamic] = store.tags;
+      consent.firingTriggerId = ["2147479572"];
+      google.firingTriggerId = ["2147479553"];
+      google.priority = { type: "INTEGER", value: "-100" };
+      html.firingTriggerId = ["2147479553"];
+      html.type = "html";
+      html.priority = { type: "INTEGER", value: "100" };
+      equalPriority.firingTriggerId = ["2147479553"];
+      equalPriority.priority = 100;
+      dynamic.firingTriggerId = ["2147479553", "2147479573"];
+      dynamic.priority = { type: "TEMPLATE", value: "{{Tag Priority}}" };
+
       const result = analyzeTagFiringOrder(store);
-      expect(result.firing_order.length).toBeGreaterThan(0);
-      expect(result.total_tags).toBe(result.firing_order.length);
+      expect(result.page_event_precedence.slice(0, 3)).toEqual([
+        "consent_initialization", "initialization", "page_view"
+      ]);
+      const page = result.firing_order.find((event) => event.phase === "page_view")!;
+      expect(page.priority_tiers.map(({ priority }) => priority)).toEqual([100, 0, -100]);
+      const highestIds = page.priority_tiers[0].tags.map(({ tag_id }) => tag_id);
+      expect(new Set(highestIds)).toEqual(new Set([html.tagId, equalPriority.tagId]));
+      expect(page.unknown_priority.map(({ tag_id }) => tag_id)).toContain(dynamic.tagId);
+      const initialization = result.firing_order.find((event) => event.phase === "initialization")!;
+      expect(initialization.unknown_priority[0].tag_id).toBe(dynamic.tagId);
+      expect(result.runtime_status).toBe("unknown");
     });
 
-    it("Google tags appear before Custom HTML tags", () => {
+    it("recognizes configured web lifecycle trigger types independently of trigger names", () => {
+      const tag = store.tags[0];
+      const trigger = store.triggers[0];
+      trigger.type = "CONSENT_INIT";
+      trigger.name = "Early";
+      tag.firingTriggerId = [trigger.triggerId];
+      expect(getTagLifecycle(tag, store).firing_order.event_scopes).toEqual([
+        { scope: "page_event", phase: "consent_initialization" }
+      ]);
+      trigger.type = "init";
+      expect(getTagLifecycle(tag, store).firing_order.event_scopes).toEqual([
+        { scope: "page_event", phase: "initialization" }
+      ]);
+    });
+
+    it("preserves shared custom triggers and reports unresolved trigger IDs", () => {
+      const [first, second] = store.tags;
+      const trigger = store.triggers.find((entry) => entry.name === "Purchase Event")!;
+      first.firingTriggerId = [trigger.triggerId, "999"];
+      second.firingTriggerId = [trigger.triggerId];
       const result = analyzeTagFiringOrder(store);
-      const firstHtmlIndex = result.firing_order.findIndex(
-        (t) => t.firing_group === "custom_html"
+      expect(result.firing_order).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          scope: "shared_trigger",
+          phase: null,
+          trigger_id: trigger.triggerId
+        })
+      ]));
+      expect(result.unresolved_firing_triggers).toContainEqual({
+        tag_id: first.tagId, trigger_id: "999"
+      });
+    });
+
+    it("uses native paused state before the legacy enabled flag", () => {
+      const [paused, resumed] = store.tags;
+      paused.enabled = true;
+      paused.paused = true;
+      resumed.enabled = false;
+      resumed.paused = false;
+      const ids = analyzeTagFiringOrder(store).firing_order.flatMap(
+        (group) => group.priority_tiers.flatMap(
+          (tier) => tier.tags.map((tag) => tag.tag_id)
+        )
       );
-      const lastGoogleIndex = result.firing_order
-        .filter((t) => t.firing_group === "google")
-        .reduce((max, t) => {
-          const idx = result.firing_order.findIndex(
-            (o) => o.tag_id === t.tag_id
-          );
-          return idx > max ? idx : max;
-        }, -1);
-      expect(firstHtmlIndex).toBeGreaterThan(lastGoogleIndex);
+      expect(ids).not.toContain(paused.tagId);
+      expect(ids).toContain(resumed.tagId);
     });
 
-    it("Custom Image tags appear after Custom HTML tags", () => {
+    it("resolves only GTM setup and teardown relationships and recognizes sequence-only tags", () => {
+      const [main, setup, cleanup] = store.tags;
+      main.setupTag = [{ tagName: setup.name, stopOnSetupFailure: true }];
+      main.teardownTag = [{ tagName: cleanup.name, stopTeardownOnFailure: false }];
+      main.blockingTagId = ["99"];
+      main.parameter = [{ key: "tagsToOverride", value: "88" }];
+      setup.firingTriggerId = [];
+      cleanup.firingTriggerId = [];
       const result = analyzeTagFiringOrder(store);
-      const firstImgIndex = result.firing_order.findIndex(
-        (t) => t.firing_group === "custom_image"
-      );
-      const lastHtmlIndex = result.firing_order
-        .filter((t) => t.firing_group === "custom_html")
-        .reduce((max, t) => {
-          const idx = result.firing_order.findIndex(
-            (o) => o.tag_id === t.tag_id
-          );
-          return idx > max ? idx : max;
-        }, -1);
-      expect(firstImgIndex).toBeGreaterThan(lastHtmlIndex);
+      expect(result.sequence_only_tag_ids).toEqual([setup.tagId, cleanup.tagId]);
+      expect(result.sequencing).toEqual([
+        expect.objectContaining({
+          role: "setup", primary_tag_id: main.tagId, related_tag_id: setup.tagId,
+          requires_preceding_tag_success: true, status: "configured"
+        }),
+        expect.objectContaining({
+          role: "teardown", primary_tag_id: main.tagId, related_tag_id: cleanup.tagId,
+          requires_preceding_tag_success: false, status: "configured"
+        })
+      ]);
+      const perTag = getTagLifecycle(setup, store);
+      expect(perTag.sequencing).toHaveLength(1);
+      expect(perTag.issues.some((issue) => issue.category === "no_firing_triggers")).toBe(false);
     });
 
-    it("disabled tags are excluded from firing order", () => {
-      const result = analyzeTagFiringOrder(store);
-      const disabledTag = result.firing_order.find(
-        (t) => t.tag_name === "Disabled Tag - Old Pixel"
-      );
-      expect(disabledTag).toBeUndefined();
-    });
-
-    it("reports group counts", () => {
-      const result = analyzeTagFiringOrder(store);
-      expect(result.groups).toHaveProperty("google");
-      expect(result.groups).toHaveProperty("custom_html");
-      expect(result.groups).toHaveProperty("custom_image");
-      expect(result.groups).toHaveProperty("custom_template");
-    });
-
-    it("each entry has required fields", () => {
-      const result = analyzeTagFiringOrder(store);
-      for (const entry of result.firing_order) {
-        expect(entry).toHaveProperty("position");
-        expect(entry).toHaveProperty("tag_id");
-        expect(entry).toHaveProperty("tag_name");
-        expect(entry).toHaveProperty("type");
-        expect(entry).toHaveProperty("type_name");
-        expect(entry).toHaveProperty("firing_group");
-        expect(entry).toHaveProperty("fires_after");
-        expect(entry).toHaveProperty("fires_before");
-        expect(entry).toHaveProperty("blocked_by_trigger_ids");
-      }
+    it("reports missing and paused sequence targets explicitly", () => {
+      const [first, second] = store.tags;
+      second.paused = true;
+      first.setupTag = [{ tagName: "Missing setup" }];
+      first.teardownTag = [{ tagName: second.name }];
+      expect(analyzeTagFiringOrder(store).sequencing.map((entry) => entry.status)).toEqual([
+        "missing", "paused"
+      ]);
     });
   });
 
@@ -470,8 +410,10 @@ describe("Lifecycle Tools", () => {
       );
       expect(result.tag_id).toBe("2");
       expect(result.lifecycle_phase).toBe("data_collection");
-      expect(result.firing_order.group).toBe("google");
-      expect(result.firing_order.priority).toBe(1);
+      expect(result.firing_order.priority).toBe(0);
+      expect(result.firing_order.event_scopes).toEqual([
+        { scope: "page_event", phase: "page_view" }
+      ]);
     });
 
     it("returns lifecycle for a consent management tag", () => {
@@ -489,7 +431,7 @@ describe("Lifecycle Tools", () => {
         store
       );
       expect(result.lifecycle_phase).toBe("data_collection");
-      expect(result.firing_order.group).toBe("custom_html");
+      expect(result.tag_type).toBe("html");
     });
 
     it("returns lifecycle for an image tag", () => {
@@ -498,7 +440,7 @@ describe("Lifecycle Tools", () => {
         store
       );
       expect(result.lifecycle_phase).toBe("data_collection");
-      expect(result.firing_order.group).toBe("custom_image");
+      expect(result.tag_type).toBe("img");
     });
 
     it("flags a data collection tag without additional checks", () => {

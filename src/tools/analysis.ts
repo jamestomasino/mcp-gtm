@@ -1,7 +1,12 @@
 import { z } from "zod";
+import { isTagEnabled } from "../schemas/tag.js";
 import type { ContainerStore } from "../store.js";
 import { resolveTriggerNames } from "../utils/entity.js";
-import { inspectReferences } from "../utils/references.js";
+import {
+  type EditableEntity,
+  findInboundReferences,
+  inspectReferences
+} from "../utils/references.js";
 import { textResult } from "../utils/response.js";
 import {
   getTagTypeName,
@@ -73,42 +78,24 @@ export function registerAnalysisTools(store: ContainerStore) {
         kind: z.enum(["tag", "trigger", "variable", "folder"]),
         id: z.string()
       }),
-      handler: async ({
-        kind,
-        id
-      }: {
-        kind: "tag" | "trigger" | "variable" | "folder";
-        id: string;
-      }) => {
-        const graph = inspectReferences(store.data.containerVersion.container);
-        const matches = graph.entities.filter(
-          (entity) => entity.kind === kind && entity.id === id
+      handler: async ({ kind, id }: { kind: EditableEntity; id: string }) => {
+        const { entity, inbound } = findInboundReferences(
+          store.data.containerVersion.container,
+          kind,
+          id
         );
-        if (matches.length === 0)
-          throw new Error(`Entity not found: ${kind} ${id}`);
-        if (matches.length > 1)
-          throw new Error(`Invalid duplicate ${kind} ID: ${id}`);
-        const [entity] = matches;
-        const inbound = graph.references
-          .filter(
-            (edge) =>
-              edge.from !== entity &&
-              edge.to === kind &&
-              edge.target === entity[edge.by]
-          )
-          .map((edge) => ({
-            kind: edge.from.kind,
-            id: edge.from.id,
-            name: edge.from.name,
-            field: edge.field,
-            weak: edge.weak ?? false
-          }));
         return textResult({
           kind,
           id,
           name: entity.name,
           reference_coverage: "loaded_export_only",
-          inbound_references: inbound
+          inbound_references: inbound.map((edge) => ({
+            kind: edge.from.kind,
+            id: edge.from.id,
+            name: edge.from.name,
+            field: edge.field,
+            weak: edge.weak ?? false
+          }))
         });
       }
     },
@@ -179,8 +166,7 @@ export function registerAnalysisTools(store: ContainerStore) {
           result.tags = store.tags
             .filter(
               (t) =>
-                (t.paused === true ||
-                  (t.paused !== false && t.enabled === false)) &&
+                !isTagEnabled(t) &&
                 !tagIds.has(t.tagId) &&
                 !tagNames.has(t.name)
             )

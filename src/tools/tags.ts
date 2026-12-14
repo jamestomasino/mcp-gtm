@@ -3,6 +3,7 @@ import { ParameterInputListSchema } from "../schemas/parameter.js";
 import { isTagEnabled, type Tag } from "../schemas/tag.js";
 import type { ContainerStore } from "../store.js";
 import { resolveFolderName, resolveTriggerNames } from "../utils/entity.js";
+import { checkReferenceImpact } from "../utils/references.js";
 import { textResult } from "../utils/response.js";
 import { getTagTypeName } from "../utils/typeCodes.js";
 
@@ -153,6 +154,10 @@ export function registerTagTools(store: ContainerStore) {
       parameters: z.object({
         tag_id: z.string().describe("Tag ID to update"),
         name: z.string().optional().describe("New tag name"),
+        allow_referenced: z
+          .boolean()
+          .optional()
+          .describe("Allow renaming when other entities reference this name"),
         folder_id: z.string().optional().describe("New parent folder ID"),
         notes: z.string().optional().describe("New notes"),
         enabled: z.boolean().optional().describe("Enable or disable the tag"),
@@ -182,8 +187,16 @@ export function registerTagTools(store: ContainerStore) {
         [key: string]: unknown;
       }) => {
         const updatesObj: Record<string, unknown> = {};
-        if (updates.name !== undefined)
-          updatesObj.name = updates.name as string;
+        if (typeof updates.name === "string") {
+          checkReferenceImpact(
+            store.data.containerVersion.container,
+            "tag",
+            tag_id,
+            updates.allow_referenced === true,
+            updates.name
+          );
+          updatesObj.name = updates.name;
+        }
         if (updates.folder_id !== undefined)
           updatesObj.parentFolderId = updates.folder_id as string;
         if (updates.notes !== undefined)
@@ -222,9 +235,25 @@ export function registerTagTools(store: ContainerStore) {
       name: "gtm_delete_tag",
       description: "Delete a tag from the container by tag_id.",
       parameters: z.object({
-        tag_id: z.string().describe("Tag ID to delete")
+        tag_id: z.string().describe("Tag ID to delete"),
+        allow_referenced: z
+          .boolean()
+          .optional()
+          .describe("Allow deleting an entity with references")
       }),
-      handler: async ({ tag_id }: { tag_id: string }) => {
+      handler: async ({
+        tag_id,
+        allow_referenced
+      }: {
+        tag_id: string;
+        allow_referenced?: boolean;
+      }) => {
+        checkReferenceImpact(
+          store.data.containerVersion.container,
+          "tag",
+          tag_id,
+          allow_referenced === true
+        );
         const deleted = store.deleteTag(tag_id);
         if (!deleted) throw new Error(`Tag not found: ${tag_id}`);
         return textResult({ status: "deleted", tag_id });
@@ -245,7 +274,7 @@ export function registerTagTools(store: ContainerStore) {
             name: t.name,
             type: t.type,
             type_name: getTagTypeName(t.type),
-            enabled: t.enabled !== false
+            enabled: isTagEnabled(t)
           }));
         return textResult({
           type,

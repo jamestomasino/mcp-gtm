@@ -8,6 +8,10 @@ An MCP (Model Context Protocol) server that lets LLMs interact with Google Tag M
 
 ## Quick Start
 
+Use a maintained Node.js release. The minimum supported version is Node.js 22.12.
+
+For local development:
+
 ```bash
 npm install
 npm run dev
@@ -20,7 +24,7 @@ Or configure in your MCP client:
   "mcpServers": {
     "gtm": {
       "command": "npx",
-      "args": ["tsx", "/path/to/mcp-gtm/src/index.ts"],
+      "args": ["-y", "mcp-gtm"],
       "env": {
         "GTM_CONTAINER_FILE": "/path/to/your-container.json"
       }
@@ -90,7 +94,7 @@ Or configure in your MCP client:
 ### Lifecycle
 | Tool | Description |
 |------|-------------|
-| `gtm_analyze_tag_firing_order` | Deterministic firing order, sequencing deps, conflicts |
+| `gtm_analyze_tag_firing_order` | Configured page-event precedence, priority tiers, and setup or teardown relationships |
 | `gtm_analyze_consent_setup` | Consent analysis aware of Google built-in checks, explicit checks, and GTM built-in triggers |
 | `gtm_get_tag_lifecycle` | Per-tag lifecycle phase, consent relationships, issues |
 
@@ -109,7 +113,7 @@ Or configure in your MCP client:
 ### Export
 | Tool | Description |
 |------|-------------|
-| `gtm_export_container` | Export container state while preserving version or workspace JSON format |
+| `gtm_export_container` | Export container state to a new file. Pass `overwrite: true` to replace an existing file. |
 | `gtm_diff_containers` | Compare entities and changed fields across version or workspace exports |
 
 ### Search
@@ -151,7 +155,9 @@ Pre-built prompt templates for common workflows:
 - Zero auth (no GCP project, no service account)
 - Fully offline and testable
 - Diffable and version-controllable
-- Import back into GTM with one click
+- Review and import in a GTM workspace
+
+Follow the [GTM verification runbook](docs/gtm-verification.md) to check native import and observed tag behavior.
 
 ## Configuration
 
@@ -162,6 +168,8 @@ Pre-built prompt templates for common workflows:
 | `GTM_FILE_ROOTS` | Restrict load, diff, and export to existing directories. Separate paths with `:` on Unix or `;` on Windows. |
 
 Input JSON must be a regular file and is limited to 32 MiB and 128 levels of nesting. Configure file roots in directories you control.
+
+To delete a referenced entity or rename a tag or variable referenced by name, review `gtm_check_delete` first. Pass `allow_referenced: true` to proceed when you intend to handle the affected references yourself.
 
 ## Development
 

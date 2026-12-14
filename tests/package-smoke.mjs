@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const { name, version } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -19,13 +19,20 @@ const fixture = fileURLToPath(
 const installDir = mkdtempSync(join(tmpdir(), "mcp-gtm-package-"));
 const bin = join(installDir, "node_modules", ".bin", name);
 
-async function checkSession(env, check) {
-  const client = new Client({ name: "package-smoke", version: "1.0.0" });
+async function checkSession(env, check, mode = "legacy") {
+  const client = new Client(
+    { name: "package-smoke", version: "1.0.0" },
+    { versionNegotiation: { mode } }
+  );
   try {
     await client.connect(
       new StdioClientTransport({ command: bin, cwd: installDir, env })
     );
     assert.deepEqual(client.getServerVersion(), { name, version });
+    assert.equal(client.getProtocolEra(), mode === "legacy" ? "legacy" : "modern");
+    if (mode !== "legacy") {
+      assert.equal(client.getNegotiatedProtocolVersion(), "2026-07-28");
+    }
 
     const loaded = await client.callTool({
       name: "gtm_load_container",
@@ -68,6 +75,16 @@ try {
   );
 
   let writableTools;
+  await checkSession({}, async (client) => {
+    const state = await client.readResource({ uri: "gtm://container/state" });
+    assert.equal(JSON.parse(state.contents[0].text).loaded, true);
+    const result = await client.getPrompt({
+      name: "debug_tag",
+      arguments: { tag_identifier: "fixture tag" }
+    });
+    assert.match(result.messages[0].content.text, /fixture tag/);
+  });
+
   await checkSession({}, async (client) => {
     writableTools = (await client.listTools()).tools;
     const annotations = (name) =>
@@ -131,7 +148,17 @@ try {
       }
     });
     assert.equal(invalid.isError, true);
-  });
+
+    const state = await client.readResource({ uri: "gtm://container/tags" });
+    assert.ok(JSON.parse(state.contents[0].text).tags.some(
+      (tag) => tag.name === "Packed schema smoke test"
+    ));
+    const result = await client.getPrompt({
+      name: "debug_tag",
+      arguments: { tag_identifier: "Packed schema smoke test" }
+    });
+    assert.match(result.messages[0].content.text, /Packed schema smoke test/);
+  }, { pin: "2026-07-28" });
 
   await checkSession({ GTM_READ_ONLY: "1" }, async (client) => {
     const { tools } = await client.listTools();
@@ -167,7 +194,7 @@ try {
       arguments: {}
     });
     assert.deepEqual(after.structuredContent, before.structuredContent);
-  });
+  }, { pin: "2026-07-28" });
 } finally {
   rmSync(installDir, { recursive: true, force: true });
 }

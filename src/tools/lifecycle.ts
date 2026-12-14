@@ -1,59 +1,11 @@
 import { z } from "zod";
 import type { Tag, Trigger, Variable } from "../schemas/index.js";
+import { isTagEnabled } from "../schemas/tag.js";
 import type { ContainerStore } from "../store.js";
 import { resolveTriggerName } from "../utils/entity.js";
 import { ContainerNotLoadedError } from "../utils/errors.js";
 import { textResult } from "../utils/response.js";
 import { getTagTypeName } from "../utils/typeCodes.js";
-
-// ---------------------------------------------------------------------------
-// GTM Tag Firing Order Constants
-// ---------------------------------------------------------------------------
-
-/**
- * GTM evaluates tags in a deterministic order on each event:
- *
- * 1. Google tags (gaawe, googtag, ua, awct, gf, dbm, adm, dfa, rem) — sorted by tagId ascending
- * 2. Custom HTML tags (html) — sorted by tagId ascending
- * 3. Custom Image tags (img) — sorted by tagId ascending
- * 4. Custom Template tags (cvt_*) — sorted by tagId ascending
- *
- * Within each group, lower tagId fires first.
- * Tags can override this with "tagsToOverride" (fires after) and
- * "blockingTagId" (won't fire until the blocking tag completes).
- */
-const FIRING_ORDER_GROUP_PRIORITY: Record<string, number> = {
-  // Google tags fire first
-  gaawe: 1,
-  googtag: 1,
-  ua: 1,
-  awct: 1,
-  gf: 1,
-  dbm: 1,
-  adm: 1,
-  dfa: 1,
-  rem: 1,
-  // Custom HTML fires second
-  html: 2,
-  // Custom Image fires third
-  img: 3,
-  // Custom templates fire last
-  cvt_: 4
-};
-
-function getFiringGroup(tag: Tag): { group: string; priority: number } {
-  const priority =
-    FIRING_ORDER_GROUP_PRIORITY[tag.type] ?? FIRING_ORDER_GROUP_PRIORITY.cvt_;
-  const group =
-    priority === 1
-      ? "google"
-      : priority === 2
-        ? "custom_html"
-        : priority === 3
-          ? "custom_image"
-          : "custom_template";
-  return { group, priority };
-}
 
 // ---------------------------------------------------------------------------
 // Consent Mode Detection Helpers
@@ -160,18 +112,44 @@ function hasAdditionalConsentChecks(tag: Tag): boolean {
   );
 }
 
-function isActiveTag(tag: Tag): boolean {
-  return tag.enabled !== false && tag.paused !== true;
-}
+const PAGE_PHASES = [
+  "consent_initialization",
+  "initialization",
+  "page_view",
+  "dom_ready",
+  "window_loaded"
+] as const;
+type PagePhase = (typeof PAGE_PHASES)[number];
+const BUILT_IN_TRIGGERS = new Map<
+  string,
+  { name: string; phase: PagePhase | null }
+>([
+  ["2147479553", { name: "All Pages", phase: "page_view" }],
+  [
+    "2147479572",
+    {
+      name: "Consent Initialization - All Pages",
+      phase: "consent_initialization"
+    }
+  ],
+  [
+    "2147479573",
+    { name: "Initialization - All Pages", phase: "initialization" }
+  ],
+  ["2147479574", { name: "All Events", phase: null }]
+]);
+const PHASE_BY_TRIGGER_TYPE = new Map<string, PagePhase>([
+  ["consentinit", "consent_initialization"],
+  ["consentinitialization", "consent_initialization"],
+  ["init", "initialization"],
+  ["initialization", "initialization"],
+  ["pageview", "page_view"],
+  ["domready", "dom_ready"],
+  ["windowloaded", "window_loaded"]
+]);
 
-/**
- * GTM's built-in page lifecycle triggers are referenced by reserved, high
- * numeric IDs and are intentionally omitted from exported trigger arrays.
- */
 function isBuiltInTriggerId(id: string): boolean {
-  if (!/^\d+$/.test(id)) return false;
-  const numericId = Number(id);
-  return numericId >= 2_147_470_000 && numericId <= 2_147_483_647;
+  return BUILT_IN_TRIGGERS.has(id);
 }
 
 function isLikelyConsentBlockingTrigger(
@@ -180,7 +158,7 @@ function isLikelyConsentBlockingTrigger(
 ): boolean {
   const isException = store.tags.some(
     (tag) =>
-      isActiveTag(tag) &&
+      isTagEnabled(tag) &&
       (tag.blockingTriggerId ?? []).includes(trigger.triggerId)
   );
   return (
@@ -210,24 +188,6 @@ function isConsentVariable(variable: Variable): boolean {
   )
     return true;
   return false;
-}
-
-function getSequencingDependencies(tag: Tag): {
-  firesAfter: string[];
-  firesBefore: string[];
-} {
-  const firesAfter: string[] = [];
-  if (Array.isArray(tag.parameter)) {
-    for (const param of tag.parameter) {
-      if (param.key === "tagsToOverride" && typeof param.value === "string") {
-        firesAfter.push(param.value);
-      }
-      if (param.key === "tagsToOverride" && Array.isArray(param.value)) {
-        firesAfter.push(...param.value.filter((v) => typeof v === "string"));
-      }
-    }
-  }
-  return { firesAfter, firesBefore: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -274,85 +234,202 @@ export interface LifecycleIssue {
 // Tool: gtm_analyze_tag_firing_order
 // ---------------------------------------------------------------------------
 
-function analyzeTagFiringOrder(store: ContainerStore) {
-  const tags = store.tags.filter((t) => t.enabled !== false);
+function getFiringPriority(tag: Tag): number | null {
+  if (tag.priority === undefined) return 0;
+  const value =
+    typeof tag.priority === "object" &&
+    tag.priority !== null &&
+    "value" in tag.priority
+      ? tag.priority.value
+      : tag.priority;
+  if (typeof value === "number" && Number.isSafeInteger(value)) return value;
+  if (typeof value === "string" && /^[+-]?\d+$/.test(value.trim())) {
+    const priority = Number(value);
+    if (Number.isSafeInteger(priority)) return priority;
+  }
+  return null;
+}
 
-  const firesBeforeMap = new Map<string, string[]>();
-  for (const tag of store.tags) {
-    const deps = getSequencingDependencies(tag);
-    for (const afterId of deps.firesAfter) {
-      if (!firesBeforeMap.has(afterId)) firesBeforeMap.set(afterId, []);
-      firesBeforeMap.get(afterId)?.push(tag.tagId);
-    }
+function getSequencing(tags: Tag[]) {
+  const tagsByName = new Map<string, Tag[]>();
+  for (const tag of tags) {
+    const matches = tagsByName.get(tag.name);
+    if (matches) matches.push(tag);
+    else tagsByName.set(tag.name, [tag]);
   }
 
-  const sorted = [...tags].sort((a, b) => {
-    const aGroup = getFiringGroup(a);
-    const bGroup = getFiringGroup(b);
-    if (aGroup.priority !== bGroup.priority)
-      return aGroup.priority - bGroup.priority;
-    return Number(a.tagId) - Number(b.tagId);
-  });
-
-  const sequencingConflicts: { tag: string; firesAfter: string }[] = [];
-  for (const tag of store.tags) {
-    const deps = getSequencingDependencies(tag);
-    for (const afterId of deps.firesAfter) {
-      const afterTag = store.tags.find((t) => t.tagId === afterId);
-      if (afterTag) {
-        const aGroup = getFiringGroup(tag);
-        const bGroup = getFiringGroup(afterTag);
+  return tags.filter(isTagEnabled).flatMap((primary) => {
+    return (["setup", "teardown"] as const).flatMap((role) => {
+      const configured =
+        role === "setup" ? primary.setupTag : primary.teardownTag;
+      if (!Array.isArray(configured)) return [];
+      return configured.flatMap((entry: unknown) => {
         if (
-          aGroup.priority <= bGroup.priority &&
-          Number(tag.tagId) > Number(afterTag.tagId)
+          !entry ||
+          typeof entry !== "object" ||
+          !("tagName" in entry) ||
+          typeof entry.tagName !== "string"
         ) {
-          sequencingConflicts.push({
-            tag: tag.name,
-            firesAfter: afterTag.name
-          });
+          return [];
         }
+        const matches = tagsByName.get(entry.tagName) ?? [];
+        const related = matches.length === 1 ? matches[0] : undefined;
+        const failureField =
+          role === "setup" ? "stopOnSetupFailure" : "stopTeardownOnFailure";
+        const onFailure = entry as Record<string, unknown>;
+        const status = related
+          ? isTagEnabled(related)
+            ? "configured"
+            : "paused"
+          : matches.length
+            ? "ambiguous"
+            : "missing";
+        return [
+          {
+            role,
+            primary_tag_id: primary.tagId,
+            primary_tag_name: primary.name,
+            related_tag_id: related?.tagId ?? null,
+            related_tag_name: entry.tagName,
+            requires_preceding_tag_success: onFailure[failureField] === true,
+            status
+          }
+        ];
+      });
+    });
+  });
+}
+
+type EventScope = {
+  phase: PagePhase | null;
+  scope: "page_event" | "shared_trigger";
+  trigger_id?: string;
+  trigger_name?: string;
+};
+
+function getEventScope(
+  id: string,
+  triggers: Map<string, Trigger>
+): EventScope | null {
+  const trigger = triggers.get(id);
+  const builtIn = BUILT_IN_TRIGGERS.get(id);
+  if (!trigger && !builtIn) return null;
+  const phase =
+    builtIn?.phase ??
+    (trigger
+      ? PHASE_BY_TRIGGER_TYPE.get(
+          trigger.type.replaceAll("_", "").toLowerCase()
+        )
+      : undefined);
+  if (phase) return { phase, scope: "page_event" };
+  return {
+    phase: null,
+    scope: "shared_trigger",
+    trigger_id: id,
+    trigger_name: trigger?.name ?? builtIn?.name
+  };
+}
+
+function analyzeTagFiringOrder(store: ContainerStore) {
+  const tags = store.tags.filter(isTagEnabled);
+  const triggers = new Map(
+    store.triggers.map((trigger) => [trigger.triggerId, trigger])
+  );
+  const sequencing = getSequencing(store.tags);
+  const events = new Map<
+    string,
+    {
+      event: EventScope;
+      candidates: Map<Tag, string[]>;
+    }
+  >();
+  const unresolvedTriggers: { tag_id: string; trigger_id: string }[] = [];
+  for (const tag of tags) {
+    for (const triggerId of new Set(tag.firingTriggerId ?? [])) {
+      const event = getEventScope(triggerId, triggers);
+      if (!event) {
+        unresolvedTriggers.push({ tag_id: tag.tagId, trigger_id: triggerId });
+        continue;
       }
+      const key = event.phase ?? `trigger:${triggerId}`;
+      let group = events.get(key);
+      if (!group) {
+        group = { event, candidates: new Map() };
+        events.set(key, group);
+      }
+      const triggerIds = group.candidates.get(tag);
+      if (triggerIds) triggerIds.push(triggerId);
+      else group.candidates.set(tag, [triggerId]);
     }
   }
 
-  return {
-    firing_order: sorted.map((tag, index) => {
-      const { group } = getFiringGroup(tag);
-      const deps = getSequencingDependencies(tag);
-      const firesBefore = firesBeforeMap.get(tag.tagId) ?? [];
+  const eventKeys = [
+    ...PAGE_PHASES,
+    ...[...events.keys()].filter((key) => key.startsWith("trigger:"))
+  ];
+  const firingOrder = eventKeys.flatMap((key) => {
+    const group = events.get(key);
+    if (!group) return [];
+    const { event, candidates } = group;
+    const priorities = new Map<number, ReturnType<typeof candidate>[]>();
+    const unknownPriority = [];
+    function candidate(tag: Tag, triggerIds: string[]) {
       return {
-        position: index + 1,
         tag_id: tag.tagId,
         tag_name: tag.name,
         type: tag.type,
-        type_name: getTagTypeName(tag.type),
-        firing_group: group,
-        fires_after: deps.firesAfter.map((id) => {
-          const t = store.tags.find((tg) => tg.tagId === id);
-          return t ? t.name : id;
-        }),
-        fires_before: firesBefore.map((id) => {
-          const t = store.tags.find((tg) => tg.tagId === id);
-          return t ? t.name : id;
-        }),
-        blocked_by_tag_ids: tag.blockingTagId ?? [],
-        blocked_by_trigger_ids: tag.blockingTriggerId ?? []
+        firing_trigger_ids: triggerIds,
+        blocking_trigger_ids: tag.blockingTriggerId ?? []
       };
-    }),
+    }
+    for (const [tag, triggerIds] of candidates) {
+      const priority = getFiringPriority(tag);
+      const item = candidate(tag, triggerIds);
+      if (priority === null) {
+        unknownPriority.push(item);
+        continue;
+      }
+      const tier = priorities.get(priority);
+      if (tier) tier.push(item);
+      else priorities.set(priority, [item]);
+    }
+    return [
+      {
+        ...event,
+        priority_tiers: [...priorities]
+          .sort(([a], [b]) => b - a)
+          .map(([priority, tags]) => ({ priority, tags })),
+        unknown_priority: unknownPriority
+      }
+    ];
+  });
+
+  const addressedTags = new Set(
+    sequencing
+      .filter((entry) => entry.status === "configured")
+      .map((entry) => entry.related_tag_id)
+  );
+  return {
+    firing_order: firingOrder,
+    page_event_precedence: [...PAGE_PHASES],
     groups: {
-      google: sorted.filter((t) => getFiringGroup(t).group === "google").length,
-      custom_html: sorted.filter(
-        (t) => getFiringGroup(t).group === "custom_html"
-      ).length,
-      custom_image: sorted.filter(
-        (t) => getFiringGroup(t).group === "custom_image"
-      ).length,
-      custom_template: sorted.filter(
-        (t) => getFiringGroup(t).group === "custom_template"
+      page_events: firingOrder.filter((group) => group.scope === "page_event")
+        .length,
+      shared_triggers: firingOrder.filter(
+        (group) => group.scope === "shared_trigger"
       ).length
     },
-    sequencing_conflicts: sequencingConflicts,
-    total_tags: sorted.length
+    sequencing,
+    sequence_only_tag_ids: tags
+      .filter(
+        (tag) => !tag.firingTriggerId?.length && addressedTags.has(tag.tagId)
+      )
+      .map((tag) => tag.tagId),
+    unresolved_firing_triggers: unresolvedTriggers,
+    total_tags: tags.length,
+    runtime_status: "unknown",
+    interpretation:
+      "Priority tiers compare candidates within the same configured event or trigger. Equal and dynamic priorities have no inferred order. Trigger conditions, consent, schedules, sequence outcomes, and runtime completion require Tag Assistant verification."
   };
 }
 
@@ -387,7 +464,7 @@ function analyzeConsentSetup(store: ContainerStore): {
   const issues: LifecycleIssue[] = [];
   const consentPatterns: string[] = [];
 
-  const activeTags = store.tags.filter(isActiveTag);
+  const activeTags = store.tags.filter(isTagEnabled);
   const consentTags = activeTags.filter(isConsentManagementTag);
   const consentManagementTags = consentTags.map((tag) => ({
     tag_id: tag.tagId,
@@ -526,58 +603,28 @@ function getTagLifecyclePhase(tag: Tag, _store: ContainerStore): string {
   return "other";
 }
 
-function getTagLifecycle(
-  tag: Tag,
-  store: ContainerStore
-): {
-  tag_id: string;
-  tag_name: string;
-  tag_type: string;
-  type_name: string;
-  lifecycle_phase: string;
-  enabled: boolean;
-  firing_order: {
-    group: string;
-    priority: number;
-    position_in_group: number;
-  };
-  triggers: {
-    firing: { id: string; name: string }[];
-    blocking: { id: string; name: string }[];
-  };
-  sequencing: {
-    fires_after: string[];
-    fires_before: string[];
-  };
-  consent_related: boolean;
-  consent_settings: unknown;
-  issues: LifecycleIssue[];
-} {
+function getTagLifecycle(tag: Tag, store: ContainerStore) {
   const issues: LifecycleIssue[] = [];
-  const { group, priority } = getFiringGroup(tag);
+  const active = isTagEnabled(tag);
+  const triggers = new Map(
+    store.triggers.map((trigger) => [trigger.triggerId, trigger])
+  );
+  const sequencing = getSequencing(store.tags).filter(
+    (entry) =>
+      entry.primary_tag_id === tag.tagId || entry.related_tag_id === tag.tagId
+  );
 
-  const sameGroupTags = store.tags
-    .filter((t) => getFiringGroup(t).group === group && t.enabled !== false)
-    .sort((a, b) => Number(a.tagId) - Number(b.tagId));
-  const positionInGroup =
-    sameGroupTags.findIndex((t) => t.tagId === tag.tagId) + 1;
-
-  const deps = getSequencingDependencies(tag);
-  const firesBefore = store.tags
-    .filter((t) => {
-      const tDeps = getSequencingDependencies(t);
-      return tDeps.firesAfter.includes(tag.tagId);
-    })
-    .map((t) => t.name);
-
-  const firingTriggers = (tag.firingTriggerId ?? []).map((id) => ({
-    id,
-    name: resolveTriggerName(id, store.triggers) ?? id
-  }));
-  const blockingTriggers = (tag.blockingTriggerId ?? []).map((id) => ({
-    id,
-    name: resolveTriggerName(id, store.triggers) ?? id
-  }));
+  function describeTrigger(id: string) {
+    return {
+      id,
+      name:
+        resolveTriggerName(id, store.triggers) ??
+        BUILT_IN_TRIGGERS.get(id)?.name ??
+        id
+    };
+  }
+  const firingTriggers = (tag.firingTriggerId ?? []).map(describeTrigger);
+  const blockingTriggers = (tag.blockingTriggerId ?? []).map(describeTrigger);
 
   const lifecyclePhase = getTagLifecyclePhase(tag, store);
 
@@ -588,7 +635,8 @@ function getTagLifecycle(
 
   const hasConsentSetup =
     store.tags.some(
-      (candidate) => isActiveTag(candidate) && isConsentManagementTag(candidate)
+      (candidate) =>
+        isTagEnabled(candidate) && isConsentManagementTag(candidate)
     ) ||
     store.triggers.some((t) => isLikelyConsentBlockingTrigger(t, store)) ||
     store.variables.some(isConsentVariable);
@@ -596,7 +644,7 @@ function getTagLifecycle(
   if (
     lifecyclePhase === "data_collection" &&
     hasConsentSetup &&
-    isActiveTag(tag) &&
+    isTagEnabled(tag) &&
     !tagHasBuiltInConsentChecks &&
     !tagHasConsentGating
   ) {
@@ -638,17 +686,25 @@ function getTagLifecycle(
     }
   }
 
-  if (firingTriggers.length === 0) {
+  if (
+    active &&
+    firingTriggers.length === 0 &&
+    !sequencing.some(
+      (entry) =>
+        entry.status === "configured" && entry.related_tag_id === tag.tagId
+    )
+  ) {
     issues.push({
       severity: "warning",
       category: "no_firing_triggers",
       message:
-        "This tag has no firing triggers configured. It will never fire.",
-      recommendation: "Add at least one firing trigger."
+        "This tag has no firing trigger or resolved incoming setup or teardown relationship in the export.",
+      recommendation:
+        "Check whether the tag is intended to run directly or as part of a sequence."
     });
   }
 
-  if (tag.enabled === false) {
+  if (!active) {
     issues.push({
       severity: "info",
       category: "disabled_tag",
@@ -662,23 +718,19 @@ function getTagLifecycle(
     tag_type: tag.type,
     type_name: getTagTypeName(tag.type),
     lifecycle_phase: lifecyclePhase,
-    enabled: tag.enabled !== false,
+    enabled: active,
     firing_order: {
-      group,
-      priority,
-      position_in_group: positionInGroup
+      priority: getFiringPriority(tag),
+      event_scopes: firingTriggers
+        .map(({ id }) => getEventScope(id, triggers))
+        .filter((event) => event !== null),
+      runtime_status: "unknown"
     },
     triggers: {
       firing: firingTriggers,
       blocking: blockingTriggers
     },
-    sequencing: {
-      fires_after: deps.firesAfter.map((id) => {
-        const t = store.tags.find((tg) => tg.tagId === id);
-        return t ? t.name : id;
-      }),
-      fires_before: firesBefore
-    },
+    sequencing,
     consent_related:
       isConsentManagementTag(tag) ||
       tagHasConsentGating ||
@@ -701,7 +753,7 @@ export function registerLifecycleTools(store: ContainerStore) {
     {
       name: "gtm_analyze_tag_firing_order",
       description:
-        "Analyze the deterministic tag firing order for the loaded container. Reports the evaluation sequence (Google tags → Custom HTML → Custom Image → Custom Templates), position within each group, sequencing dependencies (fires after/before), and potential ordering conflicts. Requires a loaded container.",
+        "Inspect configured firing priorities by page event or shared trigger, and setup and teardown relationships. Verify runtime firing in Tag Assistant. Requires a loaded container.",
       parameters: z.object({}),
       handler: async () => {
         if (!store.isLoaded) throw new ContainerNotLoadedError();
@@ -721,7 +773,7 @@ export function registerLifecycleTools(store: ContainerStore) {
     {
       name: "gtm_get_tag_lifecycle",
       description:
-        "Get detailed lifecycle analysis for a specific tag. Reports the lifecycle phase (consent_management, data_collection, other), firing order position, trigger configuration, sequencing dependencies, consent relationships, and per-tag issues. Use these configuration details to guide verification in Tag Assistant. Requires a loaded container.",
+        "Get detailed lifecycle analysis for a specific tag. Reports the lifecycle phase (consent_management, data_collection, other), event scopes, firing priority, trigger configuration, sequencing dependencies, consent relationships, and per-tag issues. Use these configuration details to guide verification in Tag Assistant. Requires a loaded container.",
       parameters: z.object({
         tag_id: z.string().optional().describe("Tag ID to analyze"),
         name: z
@@ -752,8 +804,6 @@ export function registerLifecycleTools(store: ContainerStore) {
 export {
   analyzeConsentSetup,
   analyzeTagFiringOrder,
-  getFiringGroup,
-  getSequencingDependencies,
   getTagLifecycle,
   getTagLifecyclePhase,
   isConsentManagementTag,

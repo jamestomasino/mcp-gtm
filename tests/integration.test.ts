@@ -1,9 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { describe, it, expect, afterAll } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { ContainerStore } from "../src/store";
 import { registerContainerTools } from "../src/tools/container";
 import { registerTagTools } from "../src/tools/tags";
@@ -44,10 +43,9 @@ function createServer(store: ContainerStore) {
   ];
 
   for (const tool of allTools) {
-    server.tool(
+    server.registerTool(
       tool.name,
-      tool.description,
-      tool.parameters.shape,
+      { description: tool.description, inputSchema: tool.parameters },
       async (params: Record<string, unknown>) => {
         try {
           return await tool.handler(params as never);
@@ -233,12 +231,10 @@ describe("MCP protocol integration", () => {
       const store = new ContainerStore();
       const { client, clientTransport, serverTransport } = await connectClient(store);
       try {
-        const result = await client.callTool({
+        await expect(client.callTool({
           name: "gtm_nonexistent_tool",
           arguments: {},
-        });
-        expect(result.isError).toBe(true);
-        expect(result.content[0].text).toContain("not found");
+        })).rejects.toThrow("Tool gtm_nonexistent_tool not found");
       } finally {
         await clientTransport.close();
         await serverTransport.close();

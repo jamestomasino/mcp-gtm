@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ParameterInputListSchema } from "../schemas/parameter.js";
 import type { Variable } from "../schemas/variable.js";
 import type { ContainerStore } from "../store.js";
+import { checkReferenceImpact } from "../utils/references.js";
 import { textResult } from "../utils/response.js";
 import { getVariableTypeName } from "../utils/typeCodes.js";
 
@@ -95,6 +96,10 @@ export function registerVariableTools(store: ContainerStore) {
       parameters: z.object({
         variable_id: z.string().describe("Variable ID to update"),
         name: z.string().optional().describe("New variable name"),
+        allow_referenced: z
+          .boolean()
+          .optional()
+          .describe("Allow renaming when other entities reference this name"),
         notes: z.string().optional().describe("New notes"),
         parameters: ParameterInputListSchema.describe(
           "Updated variable configuration parameters"
@@ -108,8 +113,16 @@ export function registerVariableTools(store: ContainerStore) {
         [key: string]: unknown;
       }) => {
         const updatesObj: Record<string, string | unknown[]> = {};
-        if (updates.name !== undefined)
-          updatesObj.name = updates.name as string;
+        if (typeof updates.name === "string") {
+          checkReferenceImpact(
+            store.data.containerVersion.container,
+            "variable",
+            variable_id,
+            updates.allow_referenced === true,
+            updates.name
+          );
+          updatesObj.name = updates.name;
+        }
         if (updates.notes !== undefined)
           updatesObj.notes = updates.notes as string;
         if (updates.parameters !== undefined && updates.parameters !== null) {
@@ -126,9 +139,25 @@ export function registerVariableTools(store: ContainerStore) {
       name: "gtm_delete_variable",
       description: "Delete a variable from the container by variable_id.",
       parameters: z.object({
-        variable_id: z.string().describe("Variable ID to delete")
+        variable_id: z.string().describe("Variable ID to delete"),
+        allow_referenced: z
+          .boolean()
+          .optional()
+          .describe("Allow deleting an entity with references")
       }),
-      handler: async ({ variable_id }: { variable_id: string }) => {
+      handler: async ({
+        variable_id,
+        allow_referenced
+      }: {
+        variable_id: string;
+        allow_referenced?: boolean;
+      }) => {
+        checkReferenceImpact(
+          store.data.containerVersion.container,
+          "variable",
+          variable_id,
+          allow_referenced === true
+        );
         const deleted = store.deleteVariable(variable_id);
         if (!deleted) throw new Error(`Variable not found: ${variable_id}`);
         return textResult({ status: "deleted", variable_id });

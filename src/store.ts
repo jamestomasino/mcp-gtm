@@ -1,4 +1,10 @@
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { GtmExportSchema } from "./schemas/export.js";
 import type {
@@ -18,6 +24,7 @@ import { TriggerSchema } from "./schemas/trigger.js";
 import { VariableSchema } from "./schemas/variable.js";
 import { readGtmExport, serializeGtmExport } from "./utils/containerExport.js";
 import { nextId } from "./utils/entity.js";
+import { IoError } from "./utils/errors.js";
 import { GtmFilePolicy } from "./utils/filePolicy.js";
 
 /**
@@ -381,7 +388,7 @@ export class ContainerStore {
   }
 
   /** Export current state to a JSON file */
-  exportTo(filePath: string): void {
+  exportTo(filePath: string, overwrite = false): void {
     const destination = this.filePolicy.exportDestination(filePath);
     const content = serializeGtmExport(this.data, this._flatLayout);
     const temporaryDirectory = mkdtempSync(
@@ -390,7 +397,18 @@ export class ContainerStore {
     const temporaryFile = join(temporaryDirectory, "export.json");
     try {
       writeFileSync(temporaryFile, content, { encoding: "utf-8", mode: 0o600 });
-      renameSync(temporaryFile, destination);
+      if (overwrite) {
+        renameSync(temporaryFile, destination);
+      } else {
+        linkSync(temporaryFile, destination);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new IoError(
+          "Export destination already exists. Set overwrite to true to replace it."
+        );
+      }
+      throw error;
     } finally {
       rmSync(temporaryDirectory, { recursive: true, force: true });
     }
