@@ -136,6 +136,16 @@ function referencesFrom(from: Entity): Reference[] {
         );
       }
       for (const [key, child] of Object.entries(record)) {
+        // GTM exports the event-name operand as an implicit system variable.
+        if (
+          from.kind === "trigger" &&
+          field.startsWith("customEventFilter[") &&
+          record.key === "arg0" &&
+          key === "value" &&
+          child === "{{_event}}"
+        ) {
+          continue;
+        }
         if (key !== "key" && key !== "type") visit(child, `${field}.${key}`);
       }
     }

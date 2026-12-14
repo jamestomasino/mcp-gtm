@@ -102,6 +102,26 @@ describe("Analysis tools", () => {
       const output = JSON.parse(result.content[0].text);
       expect(output.issues).toEqual(["Cyclic variable dependency: Page URL → Event Name → Page URL"]);
     });
+
+    it("recognizes GTM's implicit custom event operand and still detects missing variables", async () => {
+      store.updateTrigger("3", {
+        type: "CUSTOM_EVENT",
+        customEventFilter: [{
+          type: "EQUALS",
+          parameter: [
+            { type: "TEMPLATE", key: "arg0", value: "{{_event}}" },
+            { type: "TEMPLATE", key: "arg1", value: "{{Missing event name}}" }
+          ]
+        }]
+      });
+      const validate = tools.find((tool) => tool.name === "gtm_validate_container")!;
+      const result = await validate.handler({});
+      expect(result.structuredContent.unresolved_variables).toEqual(["Missing event name"]);
+
+      store.updateTag("1", { parameter: [{ key: "name", value: "{{_event}}" }] });
+      const outsideFilter = await validate.handler({});
+      expect(outsideFilter.structuredContent.unresolved_variables).toContain("_event");
+    });
   });
 
   it("counts exception and nested map references and previews inbound dependencies", async () => {

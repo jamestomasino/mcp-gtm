@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.1.1] - 2026-12-14
+
+### Fixed
+- Recognize the implicit GTM event-name operand in exported Custom Event trigger conditions. Missing variables elsewhere are still reported.
+
+---
+
 ## [1.1.0] - 2026-12-14
 
 ### Added
