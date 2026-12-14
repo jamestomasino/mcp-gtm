@@ -1,4 +1,5 @@
-import { readFileSync, unlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
@@ -97,6 +98,53 @@ describe("Round-trip: load → modify → export → reload", () => {
     const exported = JSON.parse(readFileSync(outputPath, "utf-8"));
     expect(exported).toEqual(source);
     unlinkSync(outputPath);
+  });
+
+  it("preserves Google tag configs and mixed layouts after the input is removed", () => {
+    const directory = mkdtempSync(join(tmpdir(), "mcp-gtm-roundtrip-"));
+    const source = join(directory, "source.json");
+    const output = join(directory, "output.json");
+    try {
+      const original = {
+        exportFormatVersion: 2,
+        containerVersion: {
+          accountId: "1",
+          containerId: "1",
+          container: { name: "Mixed layout", folder: [] },
+          gtagConfig: [{ gtagConfigId: "7", unknownField: { enabled: true } }],
+          client: [{ clientId: "8", name: "GA4", type: "gaaw_client" }],
+          otherCollection: [{ name: "Unknown" }]
+        }
+      };
+      writeFileSync(source, JSON.stringify(original));
+      const store = new ContainerStore();
+      store.load(source);
+      unlinkSync(source);
+      store.exportTo(output);
+      expect(JSON.parse(readFileSync(output, "utf-8"))).toEqual(original);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("uses flat collections for the first entity in an empty format-2 export", () => {
+    const directory = mkdtempSync(join(tmpdir(), "mcp-gtm-roundtrip-"));
+    const source = join(directory, "source.json");
+    try {
+      writeFileSync(source, JSON.stringify({
+        exportFormatVersion: 2,
+        containerVersion: { accountId: "1", containerId: "1", container: { name: "Empty" } }
+      }));
+      const store = new ContainerStore();
+      store.load(source);
+      store.createVariable({ name: "First variable", type: "c" });
+      store.exportTo(source);
+      const exported = JSON.parse(readFileSync(source, "utf-8"));
+      expect(exported.containerVersion.variable[0].name).toBe("First variable");
+      expect(exported.containerVersion.container).toEqual({ name: "Empty" });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("should handle multiple create → export → reload cycles", () => {

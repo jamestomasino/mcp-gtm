@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.9.2] - 2026-12-14
+
+### Fixed
+- Preserve Google tag configs, unknown fields, and each collection's original layout when exporting.
+- Export from the in-memory snapshot even if the source file has moved. Write changes atomically.
+- Load and diff use the same parser for flat and nested exports.
+
+---
+
 ## [0.9.1] - 2026-12-14
 
 ### Fixed

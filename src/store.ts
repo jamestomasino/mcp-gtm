@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { GtmExportSchema } from "./schemas/export.js";
 import type {
   BuiltInVariable,
@@ -15,6 +16,7 @@ import type {
 import { TagSchema } from "./schemas/tag.js";
 import { TriggerSchema } from "./schemas/trigger.js";
 import { VariableSchema } from "./schemas/variable.js";
+import { readGtmExport, serializeGtmExport } from "./utils/containerExport.js";
 import { nextId } from "./utils/entity.js";
 
 /**
@@ -24,6 +26,7 @@ import { nextId } from "./utils/entity.js";
 export class ContainerStore {
   private _data: GtmExport | null = null;
   private _sourcePath: string | null = null;
+  private _flatLayout = new Map<string, string>();
   private _undoStack: GtmExport[] = [];
   private _redoStack: GtmExport[] = [];
   private readonly MAX_UNDO = 50;
@@ -50,46 +53,9 @@ export class ContainerStore {
 
   /** Load a container from a JSON file path */
   load(filePath: string): void {
-    const raw = readFileSync(filePath, "utf-8");
-    const parsed = JSON.parse(raw);
-
-    // Normalize workspace exports: entities may sit at containerVersion level
-    // instead of inside containerVersion.container
-    const cv = parsed.containerVersion;
-    const container = cv?.container;
-    const entityMap: Array<[string, string]> = [
-      ["tag", "tag"],
-      ["trigger", "trigger"],
-      ["userDefinedVariable", "userDefinedVariable"],
-      ["variable", "userDefinedVariable"], // workspace exports use "variable"
-      ["folder", "folder"],
-      ["builtInVariable", "builtInVariable"],
-      ["zone", "zone"],
-      ["client", "client"],
-      ["transformation", "transformation"],
-      ["customTemplate", "customTemplate"]
-    ];
-    if (cv && container) {
-      const mutableContainer = container as Record<string, unknown>;
-      for (const [srcKey, dstKey] of entityMap) {
-        if (cv[srcKey] && !(dstKey in container)) {
-          mutableContainer[dstKey] = cv[srcKey];
-        }
-      }
-    }
-
-    const result = GtmExportSchema.safeParse(parsed);
-    if (!result.success) {
-      const errors = result.error.errors
-        .map((e) => `${e.path.join(".")}: ${e.message}`)
-        .join("; ");
-      throw new Error(`Invalid GTM container JSON: ${errors}`);
-    }
-
-    // Keep the validated source object rather than Zod's parsed output.
-    // Schema defaults are useful for validation, but materializing them here
-    // would make untouched GTM entities differ after a load/export round trip.
-    this._data = parsed as GtmExport;
+    const { data, flatLayout } = readGtmExport(filePath);
+    this._data = data;
+    this._flatLayout = flatLayout;
     this._sourcePath = filePath;
     // Clear undo/redo stacks on load
     this._undoStack = [];
@@ -380,49 +346,18 @@ export class ContainerStore {
 
   /** Export current state to a JSON file */
   exportTo(filePath: string): void {
-    const exported = structuredClone(this.data);
-    const source = this._sourcePath
-      ? JSON.parse(readFileSync(this._sourcePath, "utf-8"))
-      : null;
-    const sourceCv = source?.containerVersion as
-      | Record<string, unknown>
-      | undefined;
-    const cv = exported.containerVersion as unknown as Record<string, unknown>;
-    const container = cv.container as Record<string, unknown>;
-
-    // Preserve Google's canonical workspace-export envelope. Internally the
-    // store normalizes entities into containerVersion.container, but GTM
-    // workspace files keep them directly under containerVersion.
-    const isWorkspaceExport =
-      sourceCv !== undefined &&
-      ["tag", "trigger", "variable", "folder", "builtInVariable"].some(
-        (key) => key in sourceCv
-      );
-    if (isWorkspaceExport) {
-      const entityMap: Array<[string, string]> = [
-        ["tag", "tag"],
-        ["trigger", "trigger"],
-        ["variable", "userDefinedVariable"],
-        ["folder", "folder"],
-        ["builtInVariable", "builtInVariable"],
-        ["zone", "zone"],
-        ["client", "client"],
-        ["transformation", "transformation"],
-        ["customTemplate", "customTemplate"],
-        ["gtagConfig", "gtagConfig"]
-      ];
-      for (const [dstKey, srcKey] of entityMap) {
-        const value = container[srcKey];
-        if (dstKey in sourceCv || (Array.isArray(value) && value.length > 0)) {
-          cv[dstKey] = value;
-        } else {
-          delete cv[dstKey];
-        }
-        delete container[srcKey];
-      }
+    const content = serializeGtmExport(this.data, this._flatLayout);
+    const destination = resolve(filePath);
+    const temporaryDirectory = mkdtempSync(
+      join(dirname(destination), ".mcp-gtm-")
+    );
+    const temporaryFile = join(temporaryDirectory, "export.json");
+    try {
+      writeFileSync(temporaryFile, content, { encoding: "utf-8", mode: 0o600 });
+      renameSync(temporaryFile, destination);
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true });
     }
-
-    writeFileSync(filePath, JSON.stringify(exported, null, 2), "utf-8");
   }
 
   /** Full Zod validation — returns all issues */

@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { GtmExportSchema } from "../schemas/export.js";
 import type { ContainerStore } from "../store.js";
+import { readGtmExport } from "../utils/containerExport.js";
 import { textResult } from "../utils/response.js";
 
 /** Export and diff tools */
@@ -44,38 +43,10 @@ export function registerExportTools(store: ContainerStore) {
         file_a: string;
         file_b: string;
       }) => {
-        const parseContainer = (path: string) => {
-          const raw = readFileSync(path, "utf-8");
-          const parsed = JSON.parse(raw);
-          const result = GtmExportSchema.safeParse(parsed);
-          if (!result.success) {
-            throw new Error(
-              `Invalid GTM container at ${path}: ${result.error.errors.map((e) => e.message).join("; ")}`
-            );
-          }
-          const cv = result.data.containerVersion as unknown as Record<
-            string,
-            unknown
-          >;
-          const container = cv.container as Record<string, unknown>;
-          return {
-            tag: (cv.tag ?? container.tag ?? []) as Array<{
-              tagId: string;
-              name: string;
-            }>,
-            trigger: (cv.trigger ?? container.trigger ?? []) as Array<{
-              triggerId: string;
-              name: string;
-            }>,
-            userDefinedVariable: (cv.variable ??
-              cv.userDefinedVariable ??
-              container.userDefinedVariable ??
-              []) as Array<{ variableId: string; name: string }>
-          };
-        };
-
-        const containerA = parseContainer(file_a);
-        const containerB = parseContainer(file_b);
+        const containerA =
+          readGtmExport(file_a).data.containerVersion.container;
+        const containerB =
+          readGtmExport(file_b).data.containerVersion.container;
 
         const tagsA = new Map(
           (containerA.tag ?? []).map((t) => [t.tagId, t.name])
