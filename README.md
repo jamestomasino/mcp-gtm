@@ -109,7 +109,7 @@ Or configure in your MCP client:
 | Tool | Description |
 |------|-------------|
 | `gtm_export_container` | Export container state while preserving version or workspace JSON format |
-| `gtm_diff_containers` | Compare version or workspace container files |
+| `gtm_diff_containers` | Compare entities and changed fields across version or workspace exports |
 
 ### Search
 | Tool | Description |

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ContainerStore } from "../store.js";
+import { diffContainerVersions } from "../utils/containerDiff.js";
 import { readGtmExport } from "../utils/containerExport.js";
 import { textResult } from "../utils/response.js";
 
@@ -27,7 +28,7 @@ export function registerExportTools(store: ContainerStore) {
     {
       name: "gtm_diff_containers",
       description:
-        "Compare two container JSON files and report differences in tags, triggers, and variables.",
+        "Compare supported GTM entities in two JSON exports. Report additions, removals, field changes, and potential cross-container merge conflicts.",
       parameters: z.object({
         file_a: z
           .string()
@@ -43,68 +44,9 @@ export function registerExportTools(store: ContainerStore) {
         file_a: string;
         file_b: string;
       }) => {
-        const containerA =
-          readGtmExport(file_a).data.containerVersion.container;
-        const containerB =
-          readGtmExport(file_b).data.containerVersion.container;
-
-        const tagsA = new Map(
-          (containerA.tag ?? []).map((t) => [t.tagId, t.name])
-        );
-        const tagsB = new Map(
-          (containerB.tag ?? []).map((t) => [t.tagId, t.name])
-        );
-        const triggersA = new Map(
-          (containerA.trigger ?? []).map((t) => [t.triggerId, t.name])
-        );
-        const triggersB = new Map(
-          (containerB.trigger ?? []).map((t) => [t.triggerId, t.name])
-        );
-        const varsA = new Map(
-          (containerA.userDefinedVariable ?? []).map((v) => [
-            v.variableId,
-            v.name
-          ])
-        );
-        const varsB = new Map(
-          (containerB.userDefinedVariable ?? []).map((v) => [
-            v.variableId,
-            v.name
-          ])
-        );
-
-        return textResult({
-          tags: {
-            added: [...tagsB.keys()]
-              .filter((id) => !tagsA.has(id))
-              .map((id) => ({ id, name: tagsB.get(id) })),
-            removed: [...tagsA.keys()]
-              .filter((id) => !tagsB.has(id))
-              .map((id) => ({ id, name: tagsA.get(id) })),
-            count_a: tagsA.size,
-            count_b: tagsB.size
-          },
-          triggers: {
-            added: [...triggersB.keys()]
-              .filter((id) => !triggersA.has(id))
-              .map((id) => ({ id, name: triggersB.get(id) })),
-            removed: [...triggersA.keys()]
-              .filter((id) => !triggersB.has(id))
-              .map((id) => ({ id, name: triggersA.get(id) })),
-            count_a: triggersA.size,
-            count_b: triggersB.size
-          },
-          variables: {
-            added: [...varsB.keys()]
-              .filter((id) => !varsA.has(id))
-              .map((id) => ({ id, name: varsB.get(id) })),
-            removed: [...varsA.keys()]
-              .filter((id) => !varsB.has(id))
-              .map((id) => ({ id, name: varsA.get(id) })),
-            count_a: varsA.size,
-            count_b: varsB.size
-          }
-        });
+        const a = readGtmExport(file_a).data.containerVersion;
+        const b = readGtmExport(file_b).data.containerVersion;
+        return textResult(diffContainerVersions(a, b));
       }
     }
   ];

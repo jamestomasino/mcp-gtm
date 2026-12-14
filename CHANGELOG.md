@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.10.0] - 2026-12-14
+
+### Added
+- Container diff reports modified fields, ambiguous matches, and potential cross-container merge conflicts across ten entity collections.
+
+---
+
 ## [0.9.4] - 2026-12-14
 
 ### Fixed
