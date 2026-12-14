@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  ConditionInputListSchema,
+  normalizeCondition
+} from "../schemas/condition.js";
+import { ParameterInputListSchema } from "../schemas/parameter.js";
 import type { Trigger } from "../schemas/trigger.js";
 import type { ContainerStore } from "../store.js";
 import { resolveFolderName } from "../utils/entity.js";
@@ -75,27 +80,10 @@ export function registerTriggerTools(store: ContainerStore) {
           ),
         folder_id: z.string().optional().describe("Parent folder ID"),
         notes: z.string().optional().describe("Notes for the trigger"),
-        parameters: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              type: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Trigger configuration parameters"),
-        filters: z
-          .array(
-            z.object({
-              type: z.string(),
-              key: z.string().optional(),
-              value: z.string().optional(),
-              condition: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Trigger filters/conditions")
+        parameters: ParameterInputListSchema.describe(
+          "Trigger configuration parameters"
+        ),
+        filters: ConditionInputListSchema.describe("Trigger filters/conditions")
       }),
       handler: async (params: Record<string, unknown>) => {
         const trigger = store.createTrigger({
@@ -104,7 +92,9 @@ export function registerTriggerTools(store: ContainerStore) {
           parentFolderId: params.folder_id,
           notes: params.notes,
           parameter: params.parameters,
-          filter: params.filters
+          filter: (
+            params.filters as z.infer<typeof ConditionInputListSchema>
+          )?.map(normalizeCondition)
         });
         return textResult({
           status: "created",
@@ -121,27 +111,12 @@ export function registerTriggerTools(store: ContainerStore) {
         name: z.string().optional().describe("New trigger name"),
         folder_id: z.string().optional().describe("New parent folder ID"),
         notes: z.string().optional().describe("New notes"),
-        parameters: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              type: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Replace the trigger's configuration parameters"),
-        filters: z
-          .array(
-            z.object({
-              type: z.string(),
-              key: z.string().optional(),
-              value: z.string().optional(),
-              condition: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Replace the trigger's filters/conditions")
+        parameters: ParameterInputListSchema.describe(
+          "Replace the trigger's configuration parameters"
+        ),
+        filters: ConditionInputListSchema.describe(
+          "Replace the trigger's filters/conditions"
+        )
       }),
       handler: async ({
         trigger_id,
@@ -161,7 +136,11 @@ export function registerTriggerTools(store: ContainerStore) {
           updatesObj.parameter = updates.parameters as unknown[];
         }
         if (updates.filters !== undefined && updates.filters !== null) {
-          updatesObj.filter = updates.filters as unknown[];
+          updatesObj.filter = (
+            updates.filters as NonNullable<
+              z.infer<typeof ConditionInputListSchema>
+            >
+          ).map(normalizeCondition);
         }
         const trigger = store.updateTrigger(
           trigger_id,

@@ -147,7 +147,6 @@ export class ContainerStore {
 
   /** Create a tag (validates, auto-assigns tagId) */
   createTag(tag: Omit<Tag, "tagId"> & { tagId?: string }): Tag {
-    this.snapshot();
     const allIds = [
       ...this.tags.map((t) => t.tagId),
       ...this.triggers.map((t) => t.triggerId),
@@ -155,7 +154,12 @@ export class ContainerStore {
     ];
     const newId = tag.tagId ?? nextId(allIds);
 
-    const newTag: Tag = { tagId: newId, ...tag } as Tag;
+    const newTag = {
+      ...tag,
+      tagId: newId,
+      enabled: typeof tag.paused === "boolean" ? !tag.paused : tag.enabled,
+      paused: tag.paused ?? (tag.enabled === false ? true : undefined)
+    };
     const result = TagSchema.safeParse(newTag);
     if (!result.success) {
       const errors = result.error.errors
@@ -164,7 +168,15 @@ export class ContainerStore {
       throw new Error(`Invalid tag: ${errors}`);
     }
 
+    this.assertFolder(result.data.parentFolderId);
+    this.snapshot();
     this.data.containerVersion.container.tag = [...this.tags, result.data];
+    if (result.data.parentFolderId) {
+      this.updateFolderTagMembership(
+        result.data.tagId,
+        result.data.parentFolderId
+      );
+    }
     return result.data;
   }
 
@@ -172,7 +184,6 @@ export class ContainerStore {
   createTrigger(
     trigger: Omit<Trigger, "triggerId"> & { triggerId?: string }
   ): Trigger {
-    this.snapshot();
     const allIds = [
       ...this.tags.map((t) => t.tagId),
       ...this.triggers.map((t) => t.triggerId),
@@ -180,7 +191,7 @@ export class ContainerStore {
     ];
     const newId = trigger.triggerId ?? nextId(allIds);
 
-    const newTrigger: Trigger = { triggerId: newId, ...trigger } as Trigger;
+    const newTrigger: Trigger = { ...trigger, triggerId: newId } as Trigger;
     const result = TriggerSchema.safeParse(newTrigger);
     if (!result.success) {
       const errors = result.error.errors
@@ -189,6 +200,8 @@ export class ContainerStore {
       throw new Error(`Invalid trigger: ${errors}`);
     }
 
+    this.assertFolder(result.data.parentFolderId);
+    this.snapshot();
     this.data.containerVersion.container.trigger = [
       ...this.triggers,
       result.data
@@ -200,7 +213,6 @@ export class ContainerStore {
   createVariable(
     variable: Omit<Variable, "variableId"> & { variableId?: string }
   ): Variable {
-    this.snapshot();
     const allIds = [
       ...this.tags.map((t) => t.tagId),
       ...this.triggers.map((t) => t.triggerId),
@@ -209,8 +221,8 @@ export class ContainerStore {
     const newId = variable.variableId ?? nextId(allIds);
 
     const newVariable: Variable = {
-      variableId: newId,
-      ...variable
+      ...variable,
+      variableId: newId
     } as Variable;
     const result = VariableSchema.safeParse(newVariable);
     if (!result.success) {
@@ -220,6 +232,8 @@ export class ContainerStore {
       throw new Error(`Invalid variable: ${errors}`);
     }
 
+    this.assertFolder(result.data.parentFolderId);
+    this.snapshot();
     this.data.containerVersion.container.userDefinedVariable = [
       ...this.variables,
       result.data
@@ -229,7 +243,6 @@ export class ContainerStore {
 
   /** Update a tag by ID */
   updateTag(tagId: string, updates: Partial<Tag>): Tag {
-    this.snapshot();
     const index = this.tags.findIndex((t) => t.tagId === tagId);
     if (index === -1) throw new Error(`Tag not found: ${tagId}`);
 
@@ -238,6 +251,14 @@ export class ContainerStore {
       ...updates,
       tagId: this.tags[index].tagId
     };
+    if (typeof updates.enabled === "boolean" && updates.paused === undefined) {
+      updated.paused = !updates.enabled;
+    } else if (
+      typeof updates.paused === "boolean" &&
+      updated.enabled !== undefined
+    ) {
+      updated.enabled = !updates.paused;
+    }
     const result = TagSchema.safeParse(updated);
     if (!result.success) {
       const errors = result.error.errors
@@ -246,17 +267,21 @@ export class ContainerStore {
       throw new Error(`Invalid tag: ${errors}`);
     }
 
+    this.assertFolder(updates.parentFolderId);
+    this.snapshot();
     this.data.containerVersion.container.tag = [
       ...this.tags.slice(0, index),
       updated as Tag,
       ...this.tags.slice(index + 1)
     ];
+    if (Object.hasOwn(updates, "parentFolderId")) {
+      this.updateFolderTagMembership(tagId, updated.parentFolderId);
+    }
     return updated as Tag;
   }
 
   /** Update a trigger by ID */
   updateTrigger(triggerId: string, updates: Partial<Trigger>): Trigger {
-    this.snapshot();
     const index = this.triggers.findIndex((t) => t.triggerId === triggerId);
     if (index === -1) throw new Error(`Trigger not found: ${triggerId}`);
 
@@ -273,6 +298,8 @@ export class ContainerStore {
       throw new Error(`Invalid trigger: ${errors}`);
     }
 
+    this.assertFolder(updates.parentFolderId);
+    this.snapshot();
     this.data.containerVersion.container.trigger = [
       ...this.triggers.slice(0, index),
       result.data,
@@ -283,7 +310,6 @@ export class ContainerStore {
 
   /** Update a variable by ID */
   updateVariable(variableId: string, updates: Partial<Variable>): Variable {
-    this.snapshot();
     const index = this.variables.findIndex((v) => v.variableId === variableId);
     if (index === -1) throw new Error(`Variable not found: ${variableId}`);
 
@@ -300,6 +326,8 @@ export class ContainerStore {
       throw new Error(`Invalid variable: ${errors}`);
     }
 
+    this.assertFolder(updates.parentFolderId);
+    this.snapshot();
     this.data.containerVersion.container.userDefinedVariable = [
       ...this.variables.slice(0, index),
       result.data,
@@ -317,6 +345,7 @@ export class ContainerStore {
       ...this.tags.slice(0, index),
       ...this.tags.slice(index + 1)
     ];
+    this.updateFolderTagMembership(tagId, undefined);
     return true;
   }
 
@@ -372,7 +401,6 @@ export class ContainerStore {
     name: string,
     notes?: string
   ): { folderId: string; name: string; tagId: string[] } {
-    this.snapshot();
     const allIds = [
       ...this.tags.map((t) => t.tagId),
       ...this.triggers.map((t) => t.triggerId),
@@ -381,101 +409,87 @@ export class ContainerStore {
     ];
     const newId = nextId(allIds);
     const folder = { folderId: newId, name, tagId: [], notes };
+    this.snapshot();
     this.data.containerVersion.container.folder = [...this.folders, folder];
     return folder;
   }
 
-  /** Delete a folder by ID */
+  /** Delete a folder and unassign its contents. */
   deleteFolder(folderId: string): boolean {
-    const index = this.folders.findIndex((f) => f.folderId === folderId);
-    if (index === -1) return false;
+    if (!this.folders.some((folder) => folder.folderId === folderId)) {
+      return false;
+    }
+    const container = this.data.containerVersion.container;
+    const unassign = <T extends { parentFolderId?: string }>(entity: T): T => {
+      if (entity.parentFolderId !== folderId) return entity;
+      const { parentFolderId: _parentFolderId, ...unassigned } = entity;
+      return unassigned as T;
+    };
     this.snapshot();
-    this.data.containerVersion.container.folder = [
-      ...this.folders.slice(0, index),
-      ...this.folders.slice(index + 1)
-    ];
+    container.folder = this.folders
+      .filter((folder) => folder.folderId !== folderId)
+      .map(unassign);
+    if (container.tag) container.tag = container.tag.map(unassign);
+    if (container.trigger) container.trigger = container.trigger.map(unassign);
+    if (container.userDefinedVariable) {
+      container.userDefinedVariable =
+        container.userDefinedVariable.map(unassign);
+    }
     return true;
   }
 
   /** Move a tag to a folder (or unassign by passing null) */
   moveTagToFolder(tagId: string, folderId: string | null): boolean {
-    const index = this.tags.findIndex((t) => t.tagId === tagId);
-    if (index === -1) return false;
-    this.snapshot();
-    const updated = {
-      ...this.tags[index],
-      parentFolderId: folderId ?? undefined
-    };
-    this.data.containerVersion.container.tag = [
-      ...this.tags.slice(0, index),
-      updated,
-      ...this.tags.slice(index + 1)
-    ];
-
-    // Update folder membership
-    if (folderId) {
-      const folderIndex = this.folders.findIndex(
-        (f) => f.folderId === folderId
-      );
-      if (folderIndex !== -1) {
-        const folder = {
-          ...this.folders[folderIndex],
-          tagId: [...(this.folders[folderIndex].tagId ?? []), tagId]
-        };
-        this.data.containerVersion.container.folder = [
-          ...this.folders.slice(0, folderIndex),
-          folder,
-          ...this.folders.slice(folderIndex + 1)
-        ];
-      }
-    } else {
-      // Remove from any folder
-      this.folders.forEach((f, fi) => {
-        if (f.tagId?.includes(tagId)) {
-          const updated = { ...f, tagId: f.tagId.filter((id) => id !== tagId) };
-          this.data.containerVersion.container.folder = [
-            ...this.folders.slice(0, fi),
-            updated,
-            ...this.folders.slice(fi + 1)
-          ];
-        }
-      });
-    }
+    if (!this.tags.some((tag) => tag.tagId === tagId)) return false;
+    this.updateTag(tagId, { parentFolderId: folderId ?? undefined });
     return true;
   }
 
   /** Move a trigger to a folder (or unassign by passing null) */
   moveTriggerToFolder(triggerId: string, folderId: string | null): boolean {
-    const index = this.triggers.findIndex((t) => t.triggerId === triggerId);
-    if (index === -1) return false;
-    this.snapshot();
-    const updated = {
-      ...this.triggers[index],
-      parentFolderId: folderId ?? undefined
-    };
-    this.data.containerVersion.container.trigger = [
-      ...this.triggers.slice(0, index),
-      updated,
-      ...this.triggers.slice(index + 1)
-    ];
+    if (!this.triggers.some((trigger) => trigger.triggerId === triggerId)) {
+      return false;
+    }
+    this.updateTrigger(triggerId, { parentFolderId: folderId ?? undefined });
     return true;
   }
 
   /** Move a variable to a folder (or unassign by passing null) */
   moveVariableToFolder(variableId: string, folderId: string | null): boolean {
-    const index = this.variables.findIndex((v) => v.variableId === variableId);
-    if (index === -1) return false;
-    this.snapshot();
-    const updated = {
-      ...this.variables[index],
-      parentFolderId: folderId ?? undefined
-    };
-    this.data.containerVersion.container.userDefinedVariable = [
-      ...this.variables.slice(0, index),
-      updated,
-      ...this.variables.slice(index + 1)
-    ];
+    if (
+      !this.variables.some((variable) => variable.variableId === variableId)
+    ) {
+      return false;
+    }
+    this.updateVariable(variableId, { parentFolderId: folderId ?? undefined });
     return true;
+  }
+
+  private assertFolder(folderId: string | undefined): void {
+    if (
+      folderId !== undefined &&
+      !this.folders.some((folder) => folder.folderId === folderId)
+    ) {
+      throw new Error(`Folder not found: ${folderId}`);
+    }
+  }
+
+  /** Keep existing legacy folder membership arrays in sync with tag assignments. */
+  private updateFolderTagMembership(
+    tagId: string,
+    folderId: string | undefined
+  ): void {
+    const container = this.data.containerVersion.container;
+    if (!container.folder) return;
+    container.folder = container.folder.map((folder) => {
+      if (!folder.tagId) return folder;
+      const belongs = folder.folderId === folderId;
+      const previous = folder.tagId;
+      const others = previous.filter((id) => id !== tagId);
+      const count = previous.length - others.length;
+      if (count === (belongs ? 1 : 0)) return folder;
+      return { ...folder, tagId: belongs ? [...others, tagId] : others };
+    });
   }
 
   /** Snapshot current state for undo */

@@ -1,9 +1,20 @@
 import { z } from "zod";
+import type { Folder } from "../schemas/folder.js";
 import type { ContainerStore } from "../store.js";
 import { textResult } from "../utils/response.js";
 
 /** Folder tools (CRUD) */
 export function registerFolderTools(store: ContainerStore) {
+  const tagIds = (folder: Folder) => {
+    const legacy = new Set(folder.tagId);
+    return store.tags
+      .filter((tag) =>
+        tag.parentFolderId === undefined
+          ? legacy.has(tag.tagId)
+          : tag.parentFolderId === folder.folderId
+      )
+      .map((tag) => tag.tagId);
+  };
   return [
     {
       name: "gtm_list_folders",
@@ -11,13 +22,16 @@ export function registerFolderTools(store: ContainerStore) {
         "List all folders in the container. Requires a loaded container.",
       parameters: z.object({}),
       handler: async () => {
-        const folders = store.folders.map((folder) => ({
-          folder_id: folder.folderId,
-          name: folder.name,
-          tag_ids: folder.tagId ?? [],
-          tag_count: (folder.tagId ?? []).length,
-          notes: folder.notes ?? null
-        }));
+        const folders = store.folders.map((folder) => {
+          const ids = tagIds(folder);
+          return {
+            folder_id: folder.folderId,
+            name: folder.name,
+            tag_ids: ids,
+            tag_count: ids.length,
+            notes: folder.notes ?? null
+          };
+        });
         return textResult({ folders, total_count: folders.length });
       }
     },
@@ -50,7 +64,7 @@ export function registerFolderTools(store: ContainerStore) {
             `Folder not found. Provided: folder_id=${folder_id ?? "none"}, name=${name ?? "none"}`
           );
         }
-        return textResult(folder);
+        return textResult({ ...folder, tagId: tagIds(folder) });
       }
     },
     {

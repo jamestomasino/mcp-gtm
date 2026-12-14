@@ -14,6 +14,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.9.4] - 2026-12-14
+
+### Fixed
+- Preserve native trigger conditions and nested list and map parameters when editing tags, triggers, and variables.
+- Synchronize the existing enable/disable controls with GTM's paused state.
+- Reject moves to missing folders, update membership consistently, and preserve undo and redo history when edits fail.
+
+---
+
 ## [0.9.3] - 2026-12-14
 
 ### Fixed

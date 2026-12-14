@@ -11,6 +11,7 @@ export const TagSchema = z
     name: z.string(),
     type: z.string(), // gaawe, googtag, html, ua, awct, img, cvt_*, etc.
     enabled: z.boolean().optional().default(true),
+    paused: z.boolean().optional(),
     parameter: ParameterListSchema,
     firingTriggerId: z.array(z.string()).optional().default([]),
     blockingTriggerId: z.array(z.string()).optional().default([]),
@@ -34,3 +35,7 @@ export const TagSchema = z
   .passthrough();
 
 export type Tag = z.infer<typeof TagSchema>;
+
+export function isTagEnabled(tag: Pick<Tag, "enabled" | "paused">): boolean {
+  return tag.paused === undefined ? tag.enabled !== false : !tag.paused;
+}

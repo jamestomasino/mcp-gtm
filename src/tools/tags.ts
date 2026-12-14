@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { Tag } from "../schemas/tag.js";
+import { ParameterInputListSchema } from "../schemas/parameter.js";
+import { isTagEnabled, type Tag } from "../schemas/tag.js";
 import type { ContainerStore } from "../store.js";
 import { resolveFolderName, resolveTriggerNames } from "../utils/entity.js";
 import { textResult } from "../utils/response.js";
@@ -19,7 +20,7 @@ export function registerTagTools(store: ContainerStore) {
           name: tag.name,
           type: tag.type,
           type_name: getTagTypeName(tag.type),
-          enabled: tag.enabled !== false,
+          enabled: isTagEnabled(tag),
           folder_id: tag.parentFolderId ?? null,
           folder_name: resolveFolderName(tag.parentFolderId, store.folders),
           firing_trigger_ids: tag.firingTriggerId ?? [],
@@ -93,18 +94,9 @@ export function registerTagTools(store: ContainerStore) {
           .boolean()
           .optional()
           .describe("Whether the tag is enabled (default: true)"),
-        parameters: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              type: z.string().optional()
-            })
-          )
-          .optional()
-          .describe(
-            "Tag configuration parameters (e.g. html content for Custom HTML tags)"
-          ),
+        parameters: ParameterInputListSchema.describe(
+          "Tag configuration parameters (e.g. html content for Custom HTML tags)"
+        ),
         firing_trigger_ids: z
           .array(z.string())
           .optional()
@@ -178,16 +170,9 @@ export function registerTagTools(store: ContainerStore) {
           .describe(
             "Replace required additional consent types; an empty array marks no additional consent required"
           ),
-        parameters: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              type: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Replace the tag's configuration parameters")
+        parameters: ParameterInputListSchema.describe(
+          "Replace the tag's configuration parameters"
+        )
       }),
       handler: async ({
         tag_id,

@@ -11,6 +11,7 @@ export const VariableSchema = z
     name: z.string(),
     type: z.string(), // v (Data Layer), u (URL), jsm (Custom JS), smm (Lookup Table), etc.
     parameter: ParameterListSchema,
+    parentFolderId: z.string().optional(),
     notes: z.string().optional()
   })
   .passthrough();

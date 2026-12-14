@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ParameterInputListSchema } from "../schemas/parameter.js";
 import type { Variable } from "../schemas/variable.js";
 import type { ContainerStore } from "../store.js";
 import { textResult } from "../utils/response.js";
@@ -70,16 +71,9 @@ export function registerVariableTools(store: ContainerStore) {
             "Variable type code (e.g. v for Data Layer, u for URL, jsm for Custom JS)"
           ),
         notes: z.string().optional().describe("Notes for the variable"),
-        parameters: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              type: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Variable configuration parameters")
+        parameters: ParameterInputListSchema.describe(
+          "Variable configuration parameters"
+        )
       }),
       handler: async (params: Record<string, unknown>) => {
         const variable = store.createVariable({
@@ -102,16 +96,9 @@ export function registerVariableTools(store: ContainerStore) {
         variable_id: z.string().describe("Variable ID to update"),
         name: z.string().optional().describe("New variable name"),
         notes: z.string().optional().describe("New notes"),
-        parameters: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.union([z.string(), z.number(), z.boolean()]),
-              type: z.string().optional()
-            })
-          )
-          .optional()
-          .describe("Updated variable configuration parameters")
+        parameters: ParameterInputListSchema.describe(
+          "Updated variable configuration parameters"
+        )
       }),
       handler: async ({
         variable_id,
